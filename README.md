@@ -27,7 +27,8 @@ benign verdict never removes a rule alert unless you turn suppression on.
 | `deploy/` | Deployment across two machines: the collector on a Linux server, the model on a separate GPU machine, driven from your laptop. |
 | `run_kexdr.sh` | The same pipeline without Docker, and the self-test. |
 | `triage_prompts/` | System and user prompts and the tool schemas offered to the model. |
-| `config/` | Formats of the rule set and the JIT allowlist (`*.example.*`). Put your own files here. |
+| `config/` | The rule set (`rules.json`), and the formats of the rule file and the JIT allowlist (`*.example.*`). |
+| `scripts/` | `build_atomic_rules.py`, which builds `config/rules.json`, and the list of everyday commands it uses to drop noisy rules; `jit_allowlist.py`, which writes the JIT allowlist of a host. |
 | `assets/` | Two pinned JavaScript libraries used by the graph file the orchestrator writes. |
 | `docs/TETHER-15_Dataset_Description_and_Ground_Truth.pdf` | Description and ground truth of TETHER-15, a dataset of 15 real-world Linux intrusions recorded with this collector. |
 
@@ -226,15 +227,89 @@ All settings live in `.env` (see `.env.example` for the full list).
 | `KEXDR_REVIEW_MAX_OPEN_S` | 21600 | review a still-active community after this long |
 | `KEXDR_SUPPRESSION` | 0 | allow a confident benign verdict to withhold a rule alert |
 | `KEXDR_DELTA_MAX_DAYS` | 7 | how far back exited processes are recalled |
-| `KEXDR_RULES` | built-in set | your rule set, JSON list of `{id, bins, args, desc}` (`config/rules.example.json`) |
-| `KEXDR_JIT_ALLOWLIST` | none | JIT engines allowed to map writable+executable memory, `sha256:<hex> /path` per line |
+| `KEXDR_RULES` | `config/rules.json` | rule file, a JSON list of `{id, bins, args, desc}` (`config/rules.example.json`) |
+| `KEXDR_JIT_ALLOWLIST` | written at start | JIT runtimes allowed to map writable+executable memory, `sha256:<hex> /path` per line (see *JIT allowlist*) |
 | `KEXDR_DASHBOARD_BIND`, `_PORT` | 127.0.0.1, 8080 | dashboard address |
 | `KEXDR_LOG_RETENTION_DAYS` | 7 | ingested logs older than this are deleted |
 | `KEXDR_CANDIDATE_RETENTION_DAYS` | 30 | reviewed snapshots older than this are dropped; alerts and verdicts stay |
 
-Without `KEXDR_RULES` a smaller built-in development rule set is used, and the
-orchestrator says so at start-up. Files under `./config` are mounted in the containers at
-`/opt/kexdr/config`.
+Files under `./config` are mounted in the containers at `/opt/kexdr/config`.
+
+## Rules
+
+A rule marks a process when its binary's basename is on the rule's list and its
+arguments match the rule's pattern. All rules live in one file, `config/rules.json`
+(226 rules covering 124 ATT&CK technique IDs), in two kinds:
+
+| Kind | Rules | A mark |
+|---|---|---|
+| Alerting | 128, built from the Linux tests of Atomic Red Team | raises a rule alert, and puts the community first in the model's queue |
+| Priority-only (`"priority_only": true`) | 98 broader rules: discovery commands, service control, scanners, miners, tunnels, container escapes, and others | raises no alert; it puts the community first in the model's queue and gives the process more weight in what the model sees |
+
+Priority-only rules also match routine administration (`ps aux`, `systemctl restart`,
+`curl -o`), so they inform the model instead of alerting. If the model judges such a
+community malicious, it raises the alert itself (`escalated`). The model sees the two
+kinds apart: `rule_marks` and `rule_hints` in the excerpt. On the dashboard, an alerting
+mark is a red ring and a priority-only mark a dashed amber one.
+
+Kernel signals add alerting marks with no rule: writable and executable memory, a
+write-then-execute promotion, ptrace injection (T1055), and a privilege change (T1548).
+Renaming a binary removes its rule marks, never these.
+
+The alerting rules were built from Atomic Red Team (commit `a0e3f9bc69fe`, 2026-11-06)
+by `scripts/build_atomic_rules.py`. Each program a test runs becomes a rule with the
+test's technique ID: the program's name and the arguments that make the test what it is
+(a sensitive path such as `/etc/shadow` or `/etc/ld.so.preload`, distinctive words, and
+flags of tools that are not everyday ones). The tests' own sample names never reach a
+pattern, tests for other systems are left out, and a rule that matches any line of
+`scripts/benign_commands.txt` (routine administration) is dropped. To rebuild them from a
+newer Atomic Red Team (the priority-only rules in the file are kept):
+
+```bash
+git clone --depth 1 https://github.com/redcanaryco/atomic-red-team
+pip install pyyaml
+python3 scripts/build_atomic_rules.py atomic-red-team/atomics -o config/rules.json
+```
+
+A rule is a JSON object:
+
+```json
+{"id": "T1003.008", "bins": ["cat"], "args": "/etc/shadow", "desc": "…"}
+```
+
+with optional `bin_pattern` (a regular expression for the binary name or the command
+line, for tools without a fixed name), `args_or_cmd` (match `args` against the whole
+command line too) and `priority_only`. Add your own rules to the file, or point
+`KEXDR_RULES` at another one. To stop a rule from alerting on routine work at your site,
+set `"priority_only": true` on it.
+
+## JIT allowlist
+
+JIT runtimes such as Java, Node.js, .NET, PHP, Ruby and Erlang map memory that is
+writable and executable as part of their normal work, which is also what injected code
+needs. The collector raises no injection signal for a binary on the JIT allowlist. An
+entry is the binary's SHA-256 and its path, so a payload that only takes a runtime's name
+or path is not exempt.
+
+`scripts/jit_allowlist.py` writes the list at every start (`kexdr-up.sh`, and
+`run_kexdr.sh` before it starts the probe) into `data/jit_allowlist.txt`. It holds:
+
+- JIT runtimes the package manager (dpkg or rpm) installed on the host, if the file
+  still matches the package's checksum;
+- JIT runtimes inside the docker containers running at that moment, under the path they
+  have inside the container;
+- every line of `config/jit_allowlist.txt`, for runtimes you installed by hand (under
+  `/opt`, by nvm or sdkman) and trust. `config/jit_allowlist.example.txt` shows the format.
+
+What it left out, and why, is in `data/jit_allowlist.log`. A new binary has a new hash:
+after upgrading a runtime or starting new containers, write the list again and restart
+the probe:
+
+```bash
+sudo ./kexdr-up.sh                                          # Docker: rewrites the list, restarts the probe if it changed
+python3 scripts/jit_allowlist.py data/jit_allowlist.txt && docker compose restart probe
+sudo ./run_kexdr.sh jit-allowlist && sudo ./run_kexdr.sh stop && sudo ./run_kexdr.sh start   # without Docker
+```
 
 ## Where the data is
 
@@ -246,6 +321,7 @@ Everything is under `data/` (`KEXDR_DATA_DIR`):
 | `hippocampus.db` | SQLite store: `candidates` (filed communities and their snapshots), `alerts`, `verdicts` (append-only), `lineage` and `tombstones` (memory of exited processes) |
 | `verdicts.jsonl` | one line per review: tools called, turns, time, outcome; rotated past 64 MB |
 | `report/report.html` | the current graph, read by the dashboard |
+| `jit_allowlist.txt`, `package_paths.txt` | written by `kexdr-up.sh` from the host: the JIT allowlist, and the package-owned paths that are never used to recall exited processes |
 
 Keep this directory restricted: it holds command lines and paths of the host's users.
 

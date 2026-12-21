@@ -193,8 +193,14 @@ TAU_S = _env_float("KEXDR_TAU_S", 0.9, 0.0, 1.0)                 # confidence ne
 #     the command line; set KEXDR_READONLY_REGISTRY=0 only for development. ---
 READONLY_REGISTRY = os.environ.get("KEXDR_READONLY_REGISTRY", "1") == "1"
 
-# --- rule set: Atomic Red Team derived rules, one JSON object per rule ---
-RULES_FILE = os.environ.get("KEXDR_RULES", "")
+# --- rule set: one file, config/rules.json next to this script, or KEXDR_RULES ---
+_DEFAULT_RULES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "rules.json")
+RULES_FILE = os.environ.get("KEXDR_RULES", "") or (_DEFAULT_RULES if os.path.exists(_DEFAULT_RULES) else "")
+
+
+def alerting_marks(ev):
+    """The marks that raise a rule alert: all but those of priority-only rules."""
+    return [m for m in ev or [] if isinstance(m, dict) and not m.get('priority_only')]
 
 # --- common keys (Sec. 5): never used for recall ---
 # Pseudo-filesystems hold no artifacts.  Package-owned paths come from the package
@@ -2074,614 +2080,60 @@ class AttckMapper:
     """Rule engine.  A rule fires on a process when the basename of its binary is on the
     rule's list AND its normalised arguments match the rule's pattern (Sec. 6).
 
-    The deployed rule set (derived from Atomic Red Team tests, each with the technique
-    ID that MITRE's CTI repository assigns, fixed before the deployment) is loaded from
-    KEXDR_RULES: a JSON list of {"id": technique, "bins": [basenames], "args": regex,
-    "desc": text}.  Without that file, a smaller built-in development set is used, and
-    the server says so at startup: it is NOT the deployed rule set.
+    All rules come from one file, config/rules.json (or KEXDR_RULES): a JSON list of
+    {"id": technique, "bins": [basenames], "args": regex, "desc": text}, with optional
+    "bin_pattern" (a regex for the binary name or command line), "args_or_cmd" (match
+    "args" against the whole command line too) and "priority_only".  A priority-only
+    rule's mark raises the community's triage priority and weight in the excerpt, but
+    raises no rule alert.
 
     Kernel signals add marks without any text matching: an injection signal (W+X or a
     W->X promotion by a binary that is not on the JIT allowlist), a ptrace attach or
     poke, and a privilege change.  Renaming a binary removes its rule mark, never these.
     """
 
-    _META = set('()[]{}*+?^$\\')
 
     def __init__(self, rules_file=RULES_FILE):
         self._memo = {}
         self.file_rules = []
-        if rules_file:
-            # a JSON list, or one JSON object per line
-            with open(rules_file, encoding='utf-8') as f:
-                text = f.read()
-            try:
-                raw = json.loads(text)
-                raw = raw if isinstance(raw, list) else [raw]
-            except json.JSONDecodeError:
-                raw = [json.loads(l) for l in text.splitlines() if l.strip()]
-            for i, r in enumerate(raw):
-                try:
-                    self.file_rules.append({
-                        'id': r['id'], 'phase': r.get('phase', ''),
-                        'bins': {os.path.basename(b) for b in r['bins']},
-                        'args': re.compile(r.get('args') or r'.*'),
-                        'desc': r.get('desc', '')})
-                except (KeyError, TypeError, re.error) as e:
-                    raise SystemExit(f"{rules_file}: rule {i} is invalid ({e!r})")
-            techniques = {r['id'].split('-')[0] for r in self.file_rules}
-            sys.stderr.write(f"[*] rule set: {len(self.file_rules)} rules covering "
-                             f"{len(techniques)} techniques ({rules_file})\n")
-            self.rules = []
-            self.by_bin = {}
-            for r in self.file_rules:
-                for b in r['bins']:
-                    self.by_bin.setdefault(b, []).append(r)
-            return
-        if os.environ.get("KEXDR_QUIET") != "1":
-            sys.stderr.write("[!] KEXDR_RULES not set: using the built-in development rules, "
-                             "not the deployed rule set.\n")
-        self.rules = [
-            # =========================================================================
-            # TACTIC: RECONNAISSANCE (TA0043) 
-            # =========================================================================
-            {'id': 'T1595.002', 'phase': 'Reconnaissance',
-             'pattern': re.compile(r'-h|-t|scan|--script'),
-             'cmd': re.compile(r'nikto|nessus|openvas|sqlmap|nuclei|acunetix'),
-             'desc': 'Vulnerability Scanning Activity (vulnerability scanning tools)'},
-
-            {'id': 'T1595.001', 'phase': 'Reconnaissance',
-             'pattern': re.compile(r'-p|-sS|-sT|--rate|-oG'),
-             'cmd': re.compile(r'nmap|masscan|zmap|naabu|rustscan'),
-             'desc': 'Active Port Scanning'},
-
-            {'id': 'T1593.002', 'phase': 'Reconnaissance',
-             'pattern': re.compile(r'-w|-m|spider|crawl|--depth'),
-             'cmd': re.compile(r'cewl|gospider|hakrawler|wget --mirror|photon'),
-             'desc': 'Web Spidering/Wordlist Generation'},
-
-            {'id': 'T1594', 'phase': 'Reconnaissance',
-             'pattern': re.compile(r'-u|-w|-x|dir|fuzz'),
-             'cmd': re.compile(r'gobuster|dirb|dirsearch|ffuf|feroxbuster'),
-             'desc': 'Web Directory/File Brute Forcing'},
-
-            {'id': 'T1590.002', 'phase': 'Reconnaissance',
-             'pattern': re.compile(r'axfr|enum|brute|subdomain'),
-             'cmd': re.compile(r'dnsenum|dnsrecon|sublist3r|amass|fierce|dig axfr'),
-             'desc': 'DNS Enumeration/Zone Transfer'},
-
-            {'id': 'T1596', 'phase': 'Reconnaissance',
-             'pattern': re.compile(r'search|query|host|ip'),
-             'cmd': re.compile(r'shodan|censys|searchsploit'),
-             'desc': 'Querying Technical Databases'},
-
-            # =========================================================================
-            # TACTIC: RESOURCE DEVELOPMENT (TA0042) 
-            # =========================================================================
-            {'id': 'T1587.001', 'phase': 'Resource Development',
-             'pattern': re.compile(r'-o|build|dist|pyinstaller|cx_Freeze'),
-             'cmd': re.compile(r'gcc|make|go build|cargo build|pyinstaller|msfvenom'),
-             'desc': 'Malware Compilation/Building on Host'},
-
-            {'id': 'T1587.003', 'phase': 'Resource Development',
-             'pattern': re.compile(r'req -new|-newkey|-days|-selfsigned|-keyout'),
-             'cmd': re.compile(r'openssl|keytool|makecert|certutil'),
-             'desc': 'Generating Self-Signed Certificates'},
-
-            {'id': 'T1588.002', 'phase': 'Resource Development',
-             'pattern': re.compile(r'exploitdb|github\.com.*(sqlmap|metasploit|covenant|sliver|havoc)|packetstorm'),
-             'cmd': re.compile(r'git clone|wget|curl'),
-             'desc': 'Downloading Hacking Tools/Exploits'},
-
-            {'id': 'T1608.001', 'phase': 'Resource Development',
-             'pattern': re.compile(r's3 cp|blob upload|push|ftp://'),
-             'cmd': re.compile(r'aws|az|gsutil|git|scp|ftp|curl -T'),
-             'desc': 'Staging/Uploading Malware to External Infrastructure'},
-
-            {'id': 'T1583.004', 'phase': 'Resource Development',
-             'pattern': re.compile(r'run-instances|create-instances|vm create|droplet create'),
-             'cmd': re.compile(r'aws ec2|az vm|doctl compute|gcloud compute'),
-             'desc': 'Provisioning Rogue Cloud Instances'},
-
-            # =========================================================================
-            # TACTIC: INITIAL ACCESS (TA0001) 
-            # =========================================================================
-            {'id': 'T1190', 'phase': 'Initial Access',
-             'pattern': re.compile(r'java|php|node|httpd|tomcat|jboss|nginx|apache|struts|weblogic'),
-             'cmd': re.compile(r'bash|sh|powershell|cmd\.exe|/bin/sh|/bin/bash'),
-             'desc': 'Web process spawning shell (potential RCE)'},
-
-            {'id': 'T1133', 'phase': 'Initial Access',
-             'pattern': re.compile(r'bash -i|/dev/tcp/|nc -e|exec sh|0>&1'),
-             'cmd': re.compile(r'bash|sh|nc|ncat|netcat|socat|openssl'),
-             'desc': 'Reverse Shell Execution'},
-
-            {'id': 'T1091', 'phase': 'Initial Access',
-             'pattern': re.compile(r'/dev/sd[b-z][0-9]|/media/|/mnt/usb'),
-             'cmd': re.compile(r'mount'),
-             'desc': 'Mounting Removable Media'},
-
-            {'id': 'T1195', 'phase': 'Initial Access',
-             'pattern': re.compile(r'http://|https://|git://|\.sh|\.py'),
-             'cmd': re.compile(r'npm install|pip install|gem install|go get'),
-             'desc': 'Suspicious Package Installation (supply-chain/malicious package)'},
-
-            {'id': 'T1199', 'phase': 'Initial Access',
-             'pattern': re.compile(r'ssh-rsa|ssh-ed25519'),
-             'cmd': re.compile(r'echo.*authorized_keys|tee.*authorized_keys'),
-             'desc': 'Trusted Relationship Setup (adding SSH public key)'},
-
-            # =========================================================================
-            # TACTIC: EXECUTION (TA0002) 
-            # =========================================================================
-            {'id': 'T1059.004', 'phase': 'Execution',
-             'pattern': re.compile(r'-c|--eval|\.sh|\.bash|\|.*bash|\|.*sh'),
-             'cmd': re.compile(r'bash|sh|dash|zsh|ksh|fish'),
-             'desc': 'Unix Shell Script Execution'},
-
-            {'id': 'T1059.006', 'phase': 'Execution',
-             'pattern': re.compile(r'-c|import socket|import subprocess|import os'),
-             'cmd': re.compile(r'python|python2|python3'),
-             'desc': 'Python Script/Inline Execution'},
-
-            {'id': 'T1609', 'phase': 'Execution',
-             'pattern': re.compile(r'exec|run|attach|cp'),
-             'cmd': re.compile(r'docker|kubectl|podman|crictl|ctr'),
-             'desc': 'Container Execution/Administration'},
-
-            {'id': 'T1569.002', 'phase': 'Execution',
-             'pattern': re.compile(r'start|stop|restart|reload|status'),
-             'cmd': re.compile(r'systemctl|service|rc-service|initctl'),
-             'desc': 'System Service Execution'},
-
-            {'id': 'T1053.001', 'phase': 'Execution',
-             'pattern': re.compile(r'now|tomorrow|next|:'),
-             'cmd': re.compile(r'at|atq|atrm'),
-             'desc': 'Scheduled Execution via At'},
-
-            {'id': 'T1204.002', 'phase': 'Execution',
-             'pattern': re.compile(r'/tmp/|/var/tmp/|/dev/shm/|/var/www/'),
-             'cmd': re.compile(r'\./|bash|sh|python|perl'),
-             'desc': 'Execution from Suspicious Directory'},
-
-            {'id': 'T1072', 'phase': 'Execution',
-             'pattern': re.compile(r'shell|command|cmd\.run|exec'),
-             'cmd': re.compile(r'ansible|salt|puppet|chef-client'),
-             'desc': 'Abuse of Software Deployment Tools'},
-
-            # =========================================================================
-            # TACTIC: PERSISTENCE (TA0003) 
-            # =========================================================================
-            {'id': 'T1053.003', 'phase': 'Persistence',
-             'pattern': re.compile(r'/etc/cron|/var/spool/cron|crontab'),
-             'cmd': re.compile(r'echo|cp|mv|vi|nano|crontab'),
-             'desc': 'Cron job modification'},
-
-            {'id': 'T1053.006', 'phase': 'Persistence',
-             'pattern': re.compile(r'\.timer'),
-             'cmd': re.compile(r'systemctl start|systemctl enable'),
-             'desc': 'Systemd Timer creation/modification'},
-
-            {'id': 'T1547.001', 'phase': 'Persistence',
-             'pattern': re.compile(
-                 r'/etc/rc\.local|/etc/init\.d|\.bashrc|\.bash_profile|\.zshrc|/etc/profile|\.profile'),
-             'cmd': re.compile(r'echo|cat >>|vi|nano|tee'),
-             'desc': 'Shell startup/RC script modification'},
-
-            {'id': 'T1543.002', 'phase': 'Persistence',
-             'pattern': re.compile(r'/etc/systemd/system/|/lib/systemd/system/|\.service'),
-             'cmd': re.compile(r'echo|vi|nano|cp|systemctl enable'),
-             'desc': 'Systemd Service creation'},
-
-            {'id': 'T1136.001', 'phase': 'Persistence',
-             'pattern': re.compile(r'-u 0|-o|-g 0|root|sudo|wheel'),
-             'cmd': re.compile(r'useradd|adduser|usermod'),
-             'desc': 'Suspicious Local Account Creation'},
-
-            {'id': 'T1547.006', 'phase': 'Persistence',
-             'pattern': re.compile(r'\.ko'),
-             'cmd': re.compile(r'insmod|modprobe|lsmod'),
-             'desc': 'Kernel Module Loading (potential rootkit)'},
-
-            {'id': 'T1505.003', 'phase': 'Persistence',
-             'pattern': re.compile(r'/var/www/|/usr/share/nginx/|\.php|\.jsp|\.asp'),
-             'cmd': re.compile(r'echo|cat >>|cp|mv|wget|curl'),
-             'desc': 'Web Shell Creation'},
-
-            {'id': 'T1574.006', 'phase': 'Persistence',
-             'pattern': re.compile(r'/etc/ld\.so\.preload'),
-             'cmd': re.compile(r'echo|vi|nano|tee'),
-             'desc': 'Global Library Hijacking via ld.so.preload'},
-
-            # =========================================================================
-            # TACTIC: PRIVILEGE ESCALATION (TA0004) 
-            # =========================================================================
-            {'id': 'T1548.001', 'phase': 'Privilege Escalation',
-             'pattern': re.compile(r'u\+s|g\+s|4[0-9]{3}|2[0-9]{3}'),
-             'cmd': re.compile(r'chmod'),
-             'desc': 'Setuid/Setgid bit set'},
-
-            {'id': 'T1548.003', 'phase': 'Privilege Escalation',
-             'pattern': re.compile(r'/etc/sudoers|/etc/sudoers\.d'),
-             'cmd': re.compile(r'echo|vi|nano|visudo|cp|tee'),
-             'desc': 'Sudoers file modification'},
-
-            {'id': 'T1548.003-2', 'phase': 'Privilege Escalation',
-             'pattern': re.compile(r'-S|-l|su\s+-'),
-             'cmd': re.compile(r'sudo|doas|pkexec'),
-             'desc': 'Suspicious Sudo/Polkit Usage'},
-
-            {'id': 'T1574.006', 'phase': 'Privilege Escalation',
-             'pattern': re.compile(r'LD_PRELOAD|LD_LIBRARY_PATH'),
-             'cmd': re.compile(r'export|env'),
-             'desc': 'Shared Library Injection (LD_PRELOAD)'},
-
-            {'id': 'T1068', 'phase': 'Privilege Escalation',
-             'pattern': re.compile(r'-o|Makefile|\.c|\.cpp'),
-             'cmd': re.compile(r'gcc|cc|clang|make|g\+\+'),
-             'desc': 'Compiling Code on Host (potential exploit build)'},
-
-            {'id': 'T1055.008', 'phase': 'Privilege Escalation',
-             'pattern': re.compile(r'-p|attach'),
-             'cmd': re.compile(r'gdb|strace|ptrace'),
-             'desc': 'Process Injection via Ptrace/GDB'},
-
-            {'id': 'T1611', 'phase': 'Privilege Escalation',
-             'pattern': re.compile(r'/host|/proc/1/ns|docker\.sock|cgroup'),
-             'cmd': re.compile(r'mount|docker|nsenter|capsh'),
-             'desc': 'Container Escape Attempt'},
-
-            # =========================================================================
-            # TACTIC: DEFENSE EVASION (TA0005) 
-            # =========================================================================
-            {'id': 'T1070.002', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'/var/log|/var/adm|/var/audit'),
-             'cmd': re.compile(r'rm|truncate|shred|unlink|echo "" >|cat /dev/null >'),
-             'desc': 'Log deletion or clearing'},
-
-            {'id': 'T1070.003', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'\.bash_history|\.zsh_history|HISTFILESIZE=0|unset HISTFILE|history -c'),
-             'cmd': re.compile(r'rm|export|unset|set \+o history|ln -sf /dev/null'),
-             'desc': 'Clearing or Disabling Shell History'},
-
-            {'id': 'T1070.006', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'-r|-t|--reference'),
-             'cmd': re.compile(r'touch'),
-             'desc': 'Timestomping (tampering with file timestamps)'},
-
-            {'id': 'T1562.001', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'setenforce 0|/etc/selinux/config|aa-teardown|stop auditd|ufw disable|iptables -F'),
-             'cmd': re.compile(r'setenforce|service|systemctl|ufw|iptables|apparmor_parser'),
-             'desc': 'Disabling Security Tools'},
-
-            {'id': 'T1564.001', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'/\.[^/]+|/\.\s+$|/\.\.$'),
-             'cmd': re.compile(r'mkdir|touch|cp|mv'),
-             'desc': 'Creation of Hidden Files/Directories'},
-
-            {'id': 'T1036', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'/bin/sh|/bin/bash|/usr/bin/python'),
-             'cmd': re.compile(r'cp.* /tmp/|cp.* /dev/shm/|cp.* /var/tmp/|mv'),
-             'desc': 'Masquerading (disguising as a legitimate system tool)'},
-
-            {'id': 'T1027.002', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'-d|-o'),
-             'cmd': re.compile(r'upx'),
-             'desc': 'Software Packing/Unpacking (UPX)'},
-
-            {'id': 'T1027', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'base64|openssl|uudecode|xxd'),
-             'cmd': re.compile(r'base64 -d|openssl enc -d|decode|rev'),
-             'desc': 'Data decoding/obfuscation'},
-
-            {'id': 'T1222', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'\+i|-i|\+a|-a'),
-             'cmd': re.compile(r'chattr'),
-             'desc': 'File attribute modification (immutable/lock)'},
-
-            {'id': 'T1620', 'phase': 'Defense Evasion',
-             'pattern': re.compile(r'memfd_create'),
-             'cmd': re.compile(r'.*'),
-             'desc': 'Fileless execution via memfd'},
-
-            # Additional rules
-            {'id': 'T1611-enhanced', 'phase': 'Privilege Escalation',
-             'pattern': re.compile(r'--privileged|--cap-add|SYS_ADMIN|sys_ptrace'),
-             'cmd': re.compile(r'docker run|kubectl|podman|runc'),
-             'desc': 'Privileged Container Execution'},
-
-            {'id': 'T1611-mount', 'phase': 'Privilege Escalation',
-             'pattern': re.compile(r'/proc/self/exe|/etc/shadow|/etc/hostname'),
-             'cmd': re.compile(r'cat|grep|find.*-name'),
-             'desc': 'Container attempting to access host files'},
-
-            # =========================================================================
-            # TACTIC: CREDENTIAL ACCESS (TA0006) 
-            # =========================================================================
-            {'id': 'T1003.008', 'phase': 'Credential Access',
-             'pattern': re.compile(r'/etc/shadow|/etc/passwd|/etc/master\.passwd|/etc/security/opasswd'),
-             'cmd': re.compile(r'cat|grep|awk|sed|less|more|head|tail|vi|nano'),
-             'desc': 'Access to System Password Files'},
-
-            {'id': 'T1003.007', 'phase': 'Credential Access',
-             'pattern': re.compile(r'/proc/\d+/mem|/proc/\d+/maps|mimipenguin|linikatz'),
-             'cmd': re.compile(r'dd|cat|gdb|strings'),
-             'desc': 'Process Memory Dumping for Credentials'},
-
-            {'id': 'T1555.003', 'phase': 'Credential Access',
-             'pattern': re.compile(r'Login Data|Cookies|signons\.sqlite|logins\.json'),
-             'cmd': re.compile(r'sqlite3|cat|grep|cp'),
-             'desc': 'Browser Password/Cookie Database Access'},
-
-            {'id': 'T1555.005', 'phase': 'Credential Access',
-             'pattern': re.compile(r'\.kdbx|\.keepass|lastpass'),
-             'cmd': re.compile(r'find|locate|ls|cp'),
-             'desc': 'Password Manager Database Search'},
-
-            {'id': 'T1552.001', 'phase': 'Credential Access',
-             'pattern': re.compile(r'\.aws/credentials|\.azure/|\.gcloud/|\.kube/config|\.docker/config\.json'),
-             'cmd': re.compile(r'cat|grep|less|more|head|tail'),
-             'desc': 'Cloud/Container Credential File Access'},
-
-            {'id': 'T1552.003', 'phase': 'Credential Access',
-             'pattern': re.compile(r'password|passwd|pwd|credentials|token|api_key|secret'),
-             'cmd': re.compile(r'grep|cat .*history'),
-             'desc': 'Grepping Shell History for Credentials'},
-
-            {'id': 'T1552.004', 'phase': 'Credential Access',
-             'pattern': re.compile(r'id_rsa|id_dsa|id_ed25519|\.pem|\.ppk|\.key'),
-             'cmd': re.compile(r'cat|grep|cp|mv'),
-             'desc': 'SSH Private Key Access'},
-
-            {'id': 'T1110', 'phase': 'Credential Access',
-             'pattern': re.compile(r'-l|-P|-C|-M'),
-             'cmd': re.compile(r'hydra|medusa|ncrack|patator|john|hashcat'),
-             'desc': 'Brute Force or Password Cracking'},
-
-            # =========================================================================
-            # TACTIC: DISCOVERY (TA0007) 
-            # =========================================================================
-            {'id': 'T1082', 'phase': 'Discovery',
-             'pattern': re.compile(r'.*'),
-             'cmd': re.compile(r'uname|lscpu|lshw|lsblk|free|hostnamectl|dmidecode|uptime'),
-             'desc': 'System Information Discovery'},
-
-            {'id': 'T1033', 'phase': 'Discovery',
-             'pattern': re.compile(r'.*'),
-             'cmd': re.compile(r'whoami|id|w|who|last|users'),
-             'desc': 'System Owner/User Discovery'},
-
-            {'id': 'T1087', 'phase': 'Discovery',
-             'pattern': re.compile(r'/etc/passwd|passwd'),
-             'cmd': re.compile(r'cat|grep|cut|awk|getent'),
-             'desc': 'Account Discovery'},
-
-            {'id': 'T1069', 'phase': 'Discovery',
-             'pattern': re.compile(r'group'),
-             'cmd': re.compile(r'groups|getent group|cat /etc/group'),
-             'desc': 'Permission Groups Discovery'},
-
-            {'id': 'T1016', 'phase': 'Discovery',
-             'pattern': re.compile(r'-a|addr|route|rules|status'),
-             'cmd': re.compile(r'ifconfig|ip|route|netstat|iptables|ufw|nmcli'),
-             'desc': 'System Network Configuration Discovery'},
-
-            {'id': 'T1018', 'phase': 'Discovery',
-             'pattern': re.compile(r'.*'),
-             'cmd': re.compile(r'arp|ping|fping|ip neighbor'),
-             'desc': 'Remote System Discovery'},
-
-            {'id': 'T1046', 'phase': 'Discovery',
-             'pattern': re.compile(r'-z|-sS|-sT|-p'),
-             'cmd': re.compile(r'nc|netcat|nmap|masscan|telnet'),
-             'desc': 'Network Service Discovery (port scanning)'},
-
-            {'id': 'T1057', 'phase': 'Discovery',
-             'pattern': re.compile(r'aux|ef|-e'),
-             'cmd': re.compile(r'ps|top|htop|pgrep|pidof'),
-             'desc': 'Process Discovery'},
-
-            {'id': 'T1083', 'phase': 'Discovery',
-             'pattern': re.compile(r'-name|-iname|-type f|id_rsa|\.conf|\.bak'),
-             'cmd': re.compile(r'find|locate|ls -R|tree|grep -r'),
-             'desc': 'File and Directory Discovery'},
-
-            {'id': 'T1518', 'phase': 'Discovery',
-             'pattern': re.compile(r'-qa|list|installed|--version'),
-             'cmd': re.compile(r'rpm|dpkg|yum|apt|snap|pip|docker images'),
-             'desc': 'Software Discovery (installed software)'},
-
-            {'id': 'T1040', 'phase': 'Discovery',
-             'pattern': re.compile(r'-i|any|eth0|wlan0'),
-             'cmd': re.compile(r'tcpdump|tshark|ngrep|wireshark'),
-             'desc': 'Network Sniffing'},
-
-            # =========================================================================
-            # TACTIC: LATERAL MOVEMENT (TA0008) 
-            # =========================================================================
-            {'id': 'T1021.004', 'phase': 'Lateral Movement',
-             'pattern': re.compile(r'-i|ProxyCommand|StrictHostKeyChecking=no|-R|-L|-D'),
-             'cmd': re.compile(r'ssh|scp|sftp'),
-             'desc': 'SSH/SCP Lateral Movement or Tunneling'},
-
-            {'id': 'T1021.002', 'phase': 'Lateral Movement',
-             'pattern': re.compile(r'//|\\\\|-U|-c'),
-             'cmd': re.compile(r'smbclient|mount\.cifs|mount -t cifs|rpcclient'),
-             'desc': 'SMB/CIFS Access (Windows share access)'},
-
-            {'id': 'T1021.001', 'phase': 'Lateral Movement',
-             'pattern': re.compile(r'/v|/u|::'),
-             'cmd': re.compile(r'xfreerdp|rdesktop|remmina|vncviewer'),
-             'desc': 'RDP/VNC Client Usage'},
-
-            {'id': 'T1021.006', 'phase': 'Lateral Movement',
-             'pattern': re.compile(r'-i|-u|-p'),
-             'cmd': re.compile(r'evil-winrm|winrm'),
-             'desc': 'WinRM Usage'},
-
-            {'id': 'T1563.002', 'phase': 'Lateral Movement',
-             'pattern': re.compile(r'-S|SSH_AUTH_SOCK'),
-             'cmd': re.compile(r'ssh'),
-             'desc': 'Potential SSH Session Hijacking'},
-
-            {'id': 'T1570', 'phase': 'Lateral Movement',
-             'pattern': re.compile(r'.*'),
-             'cmd': re.compile(r'rsync'),
-             'desc': 'Lateral Tool Transfer via Rsync'},
-
-            {'id': 'T1550', 'phase': 'Lateral Movement',
-             'pattern': re.compile(r'-k|-t|/tmp/krb5cc'),
-             'cmd': re.compile(r'kinit|klist|kvno'),
-             'desc': 'Kerberos Ticket Manipulation'},
-
-            # =========================================================================
-            # TACTIC: COLLECTION (TA0009) 
-            # =========================================================================
-            {'id': 'T1560', 'phase': 'Collection',
-             'pattern': re.compile(r'-c.*zf|cf|czf|\.tar|\.zip|\.gz|\.7z|\.rar'),
-             'cmd': re.compile(r'tar|zip|gzip|bzip2|7z|rar'),
-             'desc': 'Archive/Compression of collected data'},
-
-            {'id': 'T1074', 'phase': 'Collection',
-             'pattern': re.compile(r'/tmp/|/var/tmp/|/dev/shm/'),
-             'cmd': re.compile(r'cp|mv|tar|zip'),
-             'desc': 'Data Staging in temporary directories'},
-
-            {'id': 'T1115', 'phase': 'Collection',
-             'pattern': re.compile(r'-o|-selection clipboard|-i'),
-             'cmd': re.compile(r'xclip|xsel|pbcopy|pbpaste'),
-             'desc': 'Clipboard data collection'},
-
-            {'id': 'T1113', 'phase': 'Collection',
-             'pattern': re.compile(r'-window root|-quality|\.png|\.jpg'),
-             'cmd': re.compile(r'scrot|import|screencapture|xwd|gnome-screenshot|spectacle'),
-             'desc': 'Screen capture activity'},
-
-            {'id': 'T1056.001', 'phase': 'Collection',
-             'pattern': re.compile(r'/dev/input/event|--start --log'),
-             'cmd': re.compile(r'showkey|logkeys|thc-vlogger'),
-             'desc': 'Keylogging/Input Capture'},
-
-            {'id': 'T1123', 'phase': 'Collection',
-             'pattern': re.compile(r'-d|--duration|-f cd'),
-             'cmd': re.compile(r'arecord|rec|ffmpeg|audacity'),
-             'desc': 'Audio capture'},
-
-            {'id': 'T1114', 'phase': 'Collection',
-             'pattern': re.compile(r'/var/mail|/var/spool/mail'),
-             'cmd': re.compile(r'cat|grep|less|head|tail|fetchmail'),
-             'desc': 'Local Email Collection'},
-
-            # =========================================================================
-            # TACTIC: COMMAND AND CONTROL (TA0011) 
-            # =========================================================================
-            {'id': 'T1071', 'phase': 'Command and Control',
-             'pattern': re.compile(r'.*'),
-             'cmd': re.compile(r'curl|wget|nc|ncat|netcat|socat|telnet'),
-             'desc': 'Common Download/C2 utilities'},
-
-            {'id': 'T1090', 'phase': 'Command and Control',
-             'pattern': re.compile(r'tcp-listen|forward|proxy|tunnel'),
-             'cmd': re.compile(r'socat|ngrok|frpc|frps|chisel|gost|websocat'),
-             'desc': 'Proxy/Tunneling tool usage'},
-
-            {'id': 'T1219', 'phase': 'Command and Control',
-             'pattern': re.compile(r'.*'),
-             'cmd': re.compile(r'teamviewer|anydesk|logmein|vncserver|screen|tmux'),
-             'desc': 'Remote Access Software/Terminal Multiplexing'},
-
-            {'id': 'T1105', 'phase': 'Command and Control',
-             'pattern': re.compile(r'-O|--output|-o'),
-             'cmd': re.compile(r'curl|wget'),
-             'desc': 'Ingress Tool Transfer'},
-
-            # =========================================================================
-            # TACTIC: EXFILTRATION (TA0010) 
-            # =========================================================================
-            {'id': 'T1048', 'phase': 'Exfiltration',
-             'pattern': re.compile(r'put|mput|upload|STOR'),
-             'cmd': re.compile(r'ftp|lftp|tftp|sftp'),
-             'desc': 'Exfiltration via FTP/SFTP'},
-
-            {'id': 'T1567', 'phase': 'Exfiltration',
-             'pattern': re.compile(r'copy|sync|upload|--upload-file|-T'),
-             'cmd': re.compile(r'rclone|gdrive|mega-cmd|aws|gsutil|az|curl'),
-             'desc': 'Exfiltration to Cloud Storage/Web Service'},
-
-            {'id': 'T1020', 'phase': 'Exfiltration',
-             'pattern': re.compile(r'/dev/tcp/|/dev/udp/'),
-             'cmd': re.compile(r'bash|sh|ksh|zsh'),
-             'desc': 'Exfiltration via network redirection (direct socket transfer)'},
-
-            {'id': 'T1052', 'phase': 'Exfiltration',
-             'pattern': re.compile(r'/dev/sd[b-z]|/media/|/mnt/usb'),
-             'cmd': re.compile(r'mount|dd|cp'),
-             'desc': 'Exfiltration to Physical Medium'},
-
-            # =========================================================================
-            # TACTIC: IMPACT (TA0040) 
-            # =========================================================================
-            {'id': 'T1485', 'phase': 'Impact',
-             'pattern': re.compile(r'-rf|--no-preserve-root|if=/dev/zero|if=/dev/urandom'),
-             'cmd': re.compile(r'rm|shred|dd|wipe|srm'),
-             'desc': 'Data destruction attempt'},
-
-            {'id': 'T1486', 'phase': 'Impact',
-             'pattern': re.compile(r'--encrypt|-c|--passphrase'),
-             'cmd': re.compile(r'gpg|openssl|7z|zip|ccrypt|bcrypt'),
-             'desc': 'File Encryption/Ransomware Behavior'},
-
-            {'id': 'T1496', 'phase': 'Impact',
-             'pattern': re.compile(r'stratum\+tcp|pool|user|nicehash|minergate'),
-             'cmd': re.compile(r'xmrig|minerd|cpuminer|ethminer|cgminer'),
-             'desc': 'Cryptomining Activity'},
-
-            {'id': 'T1489', 'phase': 'Impact',
-             'pattern': re.compile(r'stop|disable|kill'),
-             'cmd': re.compile(r'systemctl|service|rc-service|killall|pkill'),
-             'desc': 'Stopping System Services'},
-
-            {'id': 'T1529', 'phase': 'Impact',
-             'pattern': re.compile(r'-h|-r|now|0|6'),
-             'cmd': re.compile(r'shutdown|reboot|halt|poweroff|init'),
-             'desc': 'System Shutdown/Reboot'},
-
-            {'id': 'T1561.002', 'phase': 'Impact',
-             'pattern': re.compile(r'if=/dev/zero|if=/dev/urandom|of=/dev/sd|of=/dev/vd'),
-             'cmd': re.compile(r'dd|cat|cp'),
-             'desc': 'Disk Wiping Activity'},
-
-            {'id': 'T1491', 'phase': 'Impact',
-             'pattern': re.compile(r'>|/var/www/html|index\.html|/etc/motd'),
-             'cmd': re.compile(r'echo|cp|mv|cat'),
-             'desc': 'Website/System Defacement'}
-        ]
-
-        self._build_index()
-
-    def _build_index(self):
-        """Built-in rules: their 'cmd' regexes are turned into a basename index where
-        they are plain alternations; the rest stay in a residual list."""
         self.by_bin, self.any_bin, self.residual = {}, [], []
-        for r in self.rules:
-            rx = r.get('cmd')
-            if not rx:
-                self.any_bin.append(r)
-                continue
-            pat = rx.pattern
-            if any(ch in self._META for ch in pat):
-                self.residual.append((r, rx))
-                continue
-            alts = [a.strip() for a in pat.split('|') if a.strip()]
-            plain, leftover = [], False
-            for a in alts:
-                if ' ' in a:
-                    leftover = True
-                    continue
-                plain.append(os.path.basename(a))
-            for name in plain:
-                self.by_bin.setdefault(name, []).append(r)
-            if leftover or not plain:
-                self.residual.append((r, rx))
+        if not rules_file:
+            if os.environ.get("KEXDR_QUIET") != "1":
+                sys.stderr.write("[!] no rule file (config/rules.json or KEXDR_RULES): only "
+                                 "kernel signals mark processes.\n")
+            return
+        # a JSON list, or one JSON object per line
+        with open(rules_file, encoding='utf-8') as f:
+            text = f.read()
+        try:
+            raw = json.loads(text)
+            raw = raw if isinstance(raw, list) else [raw]
+        except json.JSONDecodeError:
+            raw = [json.loads(l) for l in text.splitlines() if l.strip()]
+        for i, r in enumerate(raw):
+            try:
+                rule = {'id': r['id'], 'phase': r.get('phase', ''),
+                        'bins': {os.path.basename(b) for b in r.get('bins') or []},
+                        'bin_pattern': re.compile(r['bin_pattern']) if r.get('bin_pattern') else None,
+                        'args': re.compile(r.get('args') or r'.*'),
+                        'args_or_cmd': bool(r.get('args_or_cmd')),
+                        'priority_only': bool(r.get('priority_only')),
+                        'desc': r.get('desc', '')}
+            except (KeyError, TypeError, re.error) as e:
+                raise SystemExit(f"{rules_file}: rule {i} is invalid ({e!r})")
+            self.file_rules.append(rule)
+            for b in rule['bins']:
+                self.by_bin.setdefault(b, []).append(rule)
+            if rule['bin_pattern'] is not None:
+                self.residual.append(rule)
+            elif not rule['bins']:
+                self.any_bin.append(rule)
+        if os.environ.get("KEXDR_QUIET") != "1":
+            ids = {r['id'].split('-')[0] for r in self.file_rules}
+            hints = sum(1 for r in self.file_rules if r['priority_only'])
+            sys.stderr.write(f"[*] rule set: {len(self.file_rules)} rules covering {len(ids)} "
+                             f"technique IDs ({len(self.file_rules) - hints} raise alerts, "
+                             f"{hints} only raise triage priority) from {rules_file}\n")
 
     # ---------------- kernel signals ----------------
     @staticmethod
@@ -2731,30 +2183,31 @@ class AttckMapper:
         binary_name = os.path.basename(argv[0])
         args_norm = normalise_args(argv[1:])
 
-        def add(rule_id, desc):
-            if not any(m['tag'] == rule_id for m in matches):
-                matches.append({'tag': rule_id, 'reason': desc})
+        def add(rule_id, desc, priority_only=False):
+            for m in matches:
+                if m['tag'] == rule_id:
+                    if not priority_only:
+                        m.pop('priority_only', None)   # an alerting rule wins
+                    return
+            mark = {'tag': rule_id, 'reason': desc}
+            if priority_only:
+                mark['priority_only'] = True
+            matches.append(mark)
 
-        if self.file_rules:
-            for r in self.by_bin.get(binary_name, []):
-                if r['args'].search(args_norm):
-                    add(r['id'], r['desc'])
-            return matches
-
-        # Built-in development rules (legacy matching).
-        cands, seen = [], set()
+        seen, cands = set(), []
         for r in self.by_bin.get(binary_name, []) + self.any_bin:
             if id(r) not in seen:
                 seen.add(id(r))
                 cands.append(r)
-        for r, rx in self.residual:
-            if id(r) not in seen and (rx.search(binary_name) or rx.search(cmd_full)):
+        for r in self.residual:
+            if id(r) not in seen and (r['bin_pattern'].search(binary_name)
+                                      or r['bin_pattern'].search(cmd_full)):
                 seen.add(id(r))
                 cands.append(r)
-        for r in cands:
-            pat = r.get('pattern')
-            if pat and (pat.search(args_norm) or pat.search(cmd_full)):
-                add(r.get('id'), r.get('desc'))
+        # rules that raise alerts first, so their marks are the ones kept
+        for r in sorted(cands, key=lambda r: r['priority_only']):
+            if r['args'].search(args_norm) or (r['args_or_cmd'] and r['args'].search(cmd_full)):
+                add(r['id'], r['desc'], r['priority_only'])
         return matches
 
 
@@ -2870,7 +2323,12 @@ class ContextBudgeter:
                'omega': self.omega(n)}
         ev = extra.get('attck_evidence')
         if ev:
-            rec['rule_marks'] = [e['tag'] for e in ev]
+            alert = alerting_marks(ev)
+            if alert:
+                rec['rule_marks'] = [e['tag'] for e in alert]
+            hints = [e['tag'] for e in ev if isinstance(e, dict) and e.get('priority_only')]
+            if hints:
+                rec['rule_hints'] = hints
         if extra.get('injection_signal'):
             rec['memory_signal'] = {'wx': True,
                                     'promoted_via_mprotect': bool(extra.get('wx_promoted'))}
@@ -3611,7 +3069,7 @@ class Orchestrator:
         anchor = min(procs, key=lambda m: (self.graph.node_first.get(m, 0.0), m))
         marks = set()
         for m in members:
-            ev = (g_nodes[m].get('extra') or {}).get('attck_evidence')
+            ev = alerting_marks((g_nodes[m].get('extra') or {}).get('attck_evidence'))
             if ev:
                 marks.add((m, json.dumps(ev, sort_keys=True, default=str)))
         seen = self.alerted_marks.setdefault(anchor, set())
@@ -3653,7 +3111,12 @@ class Orchestrator:
         """Rule marks are counted; the Ghost, memory and network scores are the largest
         of any node in the community."""
         return {
-            'rule_marks': sum(1 for n in nodes if (n.get('extra') or {}).get('attck_evidence')),
+            'rule_marks': sum(1 for n in nodes
+                              if alerting_marks((n.get('extra') or {}).get('attck_evidence'))),
+            # marks of priority-only rules: they order the triage queue, not alerts
+            'rule_hints': sum(1 for n in nodes
+                              if (n.get('extra') or {}).get('attck_evidence')
+                              and not alerting_marks((n.get('extra') or {}).get('attck_evidence'))),
             'ghost': max([ghost_score(n) for n in nodes] or [0.0]),
             'memory': max([memory_score(n) for n in nodes] or [0.0]),
             'network': max([network_score(n) for n in nodes] or [0.0]),
@@ -3673,7 +3136,7 @@ class Orchestrator:
         m = self.masses.get(cid)
         if not m:
             return False
-        return (m['rule_marks'] > 0 or m['ghost'] > THETA_GHOST
+        return (m['rule_marks'] > 0 or m.get('rule_hints', 0) > 0 or m['ghost'] > THETA_GHOST
                 or m['memory'] > THETA_MEM or m['network'] > THETA_NET)
 
     def candidate_reason(self, cid):
@@ -3681,6 +3144,8 @@ class Orchestrator:
         r = []
         if m.get('rule_marks', 0) > 0:
             r.append('rule_mark')
+        if m.get('rule_hints', 0) > 0:
+            r.append('rule_hint')
         if m.get('ghost', 0) > THETA_GHOST:
             r.append('ghost')
         if m.get('memory', 0) > THETA_MEM:

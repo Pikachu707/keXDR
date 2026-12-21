@@ -446,7 +446,8 @@ function renderMeters(c){
       if(f.note) m.appendChild(el('div',{class:'mono muted',style:'font-size:11.5px;margin-top:3px'},f.note)); box.appendChild(m); } return; }
   const marks=[...new Set(c.nodes.filter(n=>!n.outside).flatMap(n=>n.marks))];
   const rm=el('div',{class:'meter'}); rm.appendChild(el('div',{class:'lbl'},'')); rm.firstChild.appendChild(el('span',null,'Rule marks')); rm.firstChild.appendChild(el('b',null,sc.rule_marks||0));
-  rm.appendChild(el('div',{class:'mono muted',style:'font-size:11.5px;margin-top:3px'},marks.length?marks.join(', '):'none')); box.appendChild(rm);
+  const hints=[...new Set(c.nodes.filter(n=>!n.outside).flatMap(n=>n.hints||[]))].filter(h=>!marks.includes(h));
+  rm.appendChild(el('div',{class:'mono muted',style:'font-size:11.5px;margin-top:3px'},(marks.length?marks.join(', '):'none')+(hints.length?'; hints: '+hints.join(', '):''))); box.appendChild(rm);
   for(const [k,name] of [['ghost','Recalled'],['memory','Memory signal'],['network','Network risk']]){
     const v=+(sc[k]||0), m=el('div',{class:'meter'+(v>THETA[k]?' over':'')});
     const l=el('div',{class:'lbl'}); l.appendChild(el('span',null,name)); l.appendChild(el('b',null,v.toFixed(1))); m.appendChild(l);
@@ -553,14 +554,15 @@ function renderLegend(){
   item(g=>g.appendChild(sv('rect',{x:3,y:3,width:12,height:12,rx:2,fill:'var(--obj)'})),'File');
   item(g=>g.appendChild(sv('rect',{x:4,y:4,width:10,height:10,rx:1,fill:'var(--net)',transform:'rotate(45 9 9)'})),'Network');
   item(g=>g.appendChild(sv('path',{d:'M1 9 H17',stroke:'var(--ghost)','stroke-width':2,'stroke-dasharray':'4 3'})),'Link restored from memory');
-  item(g=>g.appendChild(sv('circle',{cx:9,cy:9,r:7,fill:'none',stroke:'var(--crit)','stroke-width':2})),'Rule mark');
+  item(g=>g.appendChild(sv('circle',{cx:9,cy:9,r:7,fill:'none',stroke:'var(--crit)','stroke-width':2})),'Rule mark (alert)');
+  item(g=>g.appendChild(sv('circle',{cx:9,cy:9,r:7,fill:'none',stroke:'var(--warn)','stroke-width':2,'stroke-dasharray':'3 3'})),'Priority hint (no alert)');
   item(g=>g.appendChild(sv('circle',{cx:9,cy:9,r:4.5,fill:'var(--model)'})),'Cited by the model');
   item(g=>{ g.appendChild(sv('circle',{cx:9,cy:9,r:6,fill:'var(--ink-3)',opacity:.45})); },'From a neighbouring community');
 }
 function tipLines(n){ const L=[]; if(n.cmd) L.push(n.cmd); else if(n.path) L.push(n.path); else if(n.logical_dst||n.ip) L.push((n.logical_dst||n.ip)+(n.port?':'+n.port:''));
   if(n.similar) L.push(n.similar+' more like it, not drawn');
   if(n.payload) L.push(trunc(String(n.payload).split('\n')[0],110));
-  if(n.t) L.push(utc(n.t)+' UTC'); if(n.marks.length) L.push('Rule marks: '+n.marks.join(', ')); if(n.recall_route) L.push('Recalled by '+n.recall_route+(n.recall_age_days?' after '+n.recall_age_days+' days':'')); return L; }
+  if(n.t) L.push(utc(n.t)+' UTC'); if(n.marks.length) L.push('Rule marks: '+n.marks.join(', ')); if(n.hints&&n.hints.length) L.push('Priority hints: '+n.hints.join(', ')); if(n.recall_route) L.push('Recalled by '+n.recall_route+(n.recall_age_days?' after '+n.recall_age_days+' days':'')); return L; }
 function highlight(id){ const E=renderTimeline.edges||[], N=renderTimeline.nodes||{}; const nb=new Set([id]);
   for(const {e,p} of E){ const on = id && (e.from===id||e.to===id); p.classList.toggle('hi',!!on); if(on){ nb.add(e.from); nb.add(e.to);} }
   for(const k in N){ N[k].g.classList.toggle('sel',k===id); N[k].g.classList.toggle('dim', !!id && !nb.has(k) && false); } }
@@ -577,6 +579,7 @@ function showNode(n){ if(!n) return; SEL_NODE=n.id; highlight(n.id);
   row('PID',n.pid); row('Container (cgroup)',n.cg);
   row(n.group==='ghost'?(n.exited===false?'Last active':'Exited'):'First seen', n.group==='ghost'?(n.exit_ts?utc(n.exit_ts)+' UTC':''):(n.t?utc(n.t)+' UTC':''));
   if(n.marks.length) row('Rule marks', n.marks.map((m,i)=>m+(n.mark_why[i]?' ('+n.mark_why[i]+')':'')).join('; '));
+  if(n.hints&&n.hints.length) row('Priority hints', n.hints.map((m,i)=>m+(n.hint_why[i]?' ('+n.hint_why[i]+')':'')).join('; ')+' (no alert of their own)');
   if(n.injection_signal) row('Memory signal', n.wx_promoted?'writable memory made executable (mprotect)':'writable and executable mapping');
   if(n.recall_route) row('Recalled', (n.recall_route==='artifact'?'through a shared artifact':'through the lineage ledger')+(n.recall_age_days!=null?', '+n.recall_age_days+' days later':''));
   row('Matched on',n.matched_key,true); row('Binary hash',n.binary_hash,true); row('Memory object',n.memfd_name,true);
@@ -639,6 +642,7 @@ function drawNode(n, nx, ny, cited, label=true, maxc=20){
   const g=sv('g',{class:'node'+(n.outside?' out':''),tabindex:'0',role:'button','aria-label':kindWord(n)+' '+nodeName(n)});
   const k=n.group;
   if(n.marks.length) g.appendChild(sv('circle',{cx:nx,cy:ny,r:17,fill:'none',stroke:'var(--crit)','stroke-width':2.2}));
+  else if(n.hints&&n.hints.length) g.appendChild(sv('circle',{cx:nx,cy:ny,r:17,fill:'none',stroke:'var(--warn)','stroke-width':2,'stroke-dasharray':'3 3'}));
   if(cited.has(n.id)) g.appendChild(sv('circle',{cx:nx+13,cy:ny-13,r:4.5,fill:'var(--model)',stroke:'var(--panel)','stroke-width':1.5}));
   let shape;
   if(k==='proc') shape=sv('circle',{cx:nx,cy:ny,r:11,fill:'var(--proc)'});
@@ -927,13 +931,24 @@ def _trim(nodes, edges, keep=()):
     return out, ke, len(nodes) - len(out)
 
 
+def _alerting(x):
+    return [m for m in x.get("attck_evidence") or [] if isinstance(m, dict) and not m.get("priority_only")]
+
+
+def _hints(x):
+    return [m for m in x.get("attck_evidence") or [] if isinstance(m, dict) and m.get("priority_only")]
+
+
 def _view_node(n, t):
     x = n.get("extra") or {}
     out = {"id": n["id"], "group": n.get("group"), "name": str(n.get("label", "")).split("\n")[0],
            "similar": x.get("_similar", 0), "variants": x.get("_variants") or [],
            "t": t, "outside": bool(x.get("outside_community")),
-           "marks": [m.get("tag") for m in x.get("attck_evidence") or [] if isinstance(m, dict)],
-           "mark_why": [m.get("reason") for m in x.get("attck_evidence") or [] if isinstance(m, dict)]}
+           "marks": [m.get("tag") for m in _alerting(x)],
+           "mark_why": [m.get("reason") for m in _alerting(x)],
+           # marks of priority-only rules: they raise no alert
+           "hints": [m.get("tag") for m in _hints(x)],
+           "hint_why": [m.get("reason") for m in _hints(x)]}
     for k in ("cmd", "path", "pid", "cg", "ip", "port", "logical_dst", "protocol", "destination",
               "binary_hash", "payload", "memfd_name", "recall_route", "recall_age_days",
               "matched_key", "exit_ts", "exited", "injection_signal", "wx_promoted",
@@ -1004,13 +1019,12 @@ def _load_graph(path):
                     names.append(str(v))
             if len(names) >= 40:
                 break
-        marks = sorted({m.get("tag", "") for n in own for m in n["extra"].get("attck_evidence") or []
-                        if isinstance(m, dict)})
+        marks = sorted({m.get("tag", "") for n in own for m in _alerting(n["extra"])})
         comms[cid] = {
             "nodes": nodes, "edges": edges,
             "size": int(ov.get(cid, {}).get("count") or len(own)),
             "open": ov.get(cid, {}).get("closed") is False,
-            "marks": sum(1 for n in own if n["extra"].get("attck_evidence")), "tags": marks,
+            "marks": sum(1 for n in own if _alerting(n["extra"])), "tags": marks,
             "last": max(known) if known else None, "title": _title(nodes),
             "search": " ".join(names).lower()[:400]}
     return comms

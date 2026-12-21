@@ -93,12 +93,27 @@ elif command -v rpm >/dev/null; then
 fi
 [ -s "$pkg" ] && ok "package-owned paths: $(wc -l < "$pkg")" || warn "no package database found: package-owned paths are not excluded from recall"
 
+# JIT runtimes of the HOST and of its running containers: their W+X memory raises no
+# injection signal (scripts/jit_allowlist.py; your own entries: config/jit_allowlist.txt)
+jit="$KEXDR_DATA_DIR/jit_allowlist.txt"
+jit_before="$(cat "$jit" 2>/dev/null || true)"
+if command -v python3 >/dev/null && python3 scripts/jit_allowlist.py "$jit" 2>"$KEXDR_DATA_DIR/jit_allowlist.log"; then
+  ok "JIT allowlist: $(grep -c '^sha256:' "$jit") binaries (details: $KEXDR_DATA_DIR/jit_allowlist.log)"
+else
+  warn "no JIT allowlist (python3 missing or the scan failed): W+X memory of JIT runtimes raises the memory signal"
+fi
+
 profile=()
 [ "$LLM" = ollama ] && profile=(--profile ollama)
 [ "$LLM" = vllm ] && profile=(--profile vllm)
 
 info "building the image and starting the services"
 docker compose "${profile[@]}" up -d --build
+# a running probe reads the JIT allowlist at start: give it the new one
+if [ -n "$jit_before" ] && [ "$jit_before" != "$(cat "$jit" 2>/dev/null || true)" ]; then
+  info "JIT allowlist changed: restarting the probe"
+  docker compose restart probe >/dev/null
+fi
 
 info "waiting for the probe to load its eBPF programs"
 for _ in $(seq 1 90); do

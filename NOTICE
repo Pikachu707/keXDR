@@ -10,3 +10,7 @@ This product includes third-party software in assets/:
   MIT license (assets/LICENSE-vis-network).
 - marked 4.3.0 (marked.min.js), Copyright (c) 2018+ MarkedJS and Copyright (c)
   2011-2018 Christopher Jeffrey, MIT license (assets/LICENSE-marked).
+
+config/rules.json is derived from the Linux tests of Atomic Red Team
+(https://github.com/redcanaryco/atomic-red-team, commit a0e3f9bc69fe, 2026-11-06),
+Copyright (c) 2018 Red Canary, Inc., MIT License (config/LICENSE-atomic-red-team).

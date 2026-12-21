@@ -10,9 +10,12 @@ APP=/opt/kexdr
 mkdir -p "$D/logs" "$D/report"
 log() { printf '[%s] %s\n' "$1" "$2" >&2; }
 
-# the host's package-owned paths, written by kexdr-up.sh
+# the host's package-owned paths and JIT allowlist, written by kexdr-up.sh
 if [ -z "${KEXDR_PACKAGE_PATHS:-}" ] && [ -s "$D/package_paths.txt" ]; then
   export KEXDR_PACKAGE_PATHS="$D/package_paths.txt"
+fi
+if [ -z "${KEXDR_JIT_ALLOWLIST:-}" ] && [ -s "$D/jit_allowlist.txt" ]; then
+  export KEXDR_JIT_ALLOWLIST="$D/jit_allowlist.txt"
 fi
 
 role="${1:-help}"; shift || true

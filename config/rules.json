@@ -1,0 +1,2602 @@
+[
+ {
+  "id": "T1003.007",
+  "bins": [
+   "grep"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])PASS(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-i(?=[\\s=]|$))",
+  "desc": "OS Credential Dumping: Proc Filesystem: Dump individual process memory with sh (Local)",
+  "source": "atomic-red-team 7e91138a-8e74-456d-a007-973d67a0bb80"
+ },
+ {
+  "id": "T1003.008",
+  "bins": [
+   "cat"
+  ],
+  "args": "(?=.*/etc/passwd)",
+  "desc": "OS Credential Dumping: /etc/passwd and /etc/shadow: Access /etc/passwd (Local)",
+  "source": "atomic-red-team 60e860b6-8ae6-49db-ad07-5e73edd88f5d"
+ },
+ {
+  "id": "T1003.008",
+  "bins": [
+   "cat"
+  ],
+  "args": "(?=.*/etc/shadow)",
+  "desc": "OS Credential Dumping: /etc/passwd and /etc/shadow: Access /etc/shadow (Local)",
+  "source": "atomic-red-team 3723ab77-c546-403c-8fb4-bb577033b235"
+ },
+ {
+  "id": "T1014",
+  "bins": [
+   "ping"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])localhost(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-c(?=[\\s=]|$))",
+  "desc": "Rootkit: Loadable Kernel Module based Rootkit (Diamorphine)",
+  "source": "atomic-red-team 0b996469-48c6-46e2-8155-a17f8b6c2247"
+ },
+ {
+  "id": "T1014",
+  "bins": [
+   "tee"
+  ],
+  "args": "(?=.*/etc/ld\\.so\\.preload)(?=.*(?:^|\\s)\\-a(?=[\\s=]|$))",
+  "desc": "Rootkit: dynamic-linker based rootkit (libprocesshider)",
+  "source": "atomic-red-team 1338bf0c-fd0c-48c0-9e65-329f18e2c0d3"
+ },
+ {
+  "id": "T1018",
+  "bins": [
+   "ip"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])neighbour(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])show(?![A-Za-z0-9_]))",
+  "desc": "Remote System Discovery: Remote System Discovery - ip neighbour",
+  "source": "atomic-red-team 158bd4dd-6359-40ab-b13c-285b9ef6fa25"
+ },
+ {
+  "id": "T1018",
+  "bins": [
+   "ip"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])route(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])show(?![A-Za-z0-9_]))",
+  "desc": "Remote System Discovery: Remote System Discovery - ip route",
+  "source": "atomic-red-team 1a4ebe70-31d0-417b-ade2-ef4cb3e7d0e1"
+ },
+ {
+  "id": "T1018",
+  "bins": [
+   "ip"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])tcp_metrics(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])show(?![A-Za-z0-9_]))",
+  "desc": "Remote System Discovery: Remote System Discovery - ip tcp_metrics",
+  "source": "atomic-red-team 6c2da894-0b57-43cb-87af-46ea3b501388"
+ },
+ {
+  "id": "T1027.004",
+  "bins": [
+   "go"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])run(?![A-Za-z0-9_]))",
+  "desc": "Obfuscated Files or Information: Compile After Delivery: Go compile",
+  "source": "atomic-red-team 78bd3fa7-773c-449e-a978-dc1f1500bc52"
+ },
+ {
+  "id": "T1037.004",
+  "bins": [
+   "tee"
+  ],
+  "args": "(?=.*/etc/rc\\.local)(?=.*(?:^|\\s)\\-a(?=[\\s=]|$))",
+  "desc": "Boot or Logon Initialization Scripts: RC Scripts: rc.local",
+  "source": "atomic-red-team 126f71af-e1c9-405c-94ef-26a47b16c102"
+ },
+ {
+  "id": "T1037.004",
+  "bins": [
+   "tee",
+   "chmod"
+  ],
+  "args": "(?=.*/etc/rc\\.local)",
+  "desc": "Boot or Logon Initialization Scripts: RC Scripts: rc.local",
+  "source": "atomic-red-team 126f71af-e1c9-405c-94ef-26a47b16c102"
+ },
+ {
+  "id": "T1040",
+  "bins": [
+   "tcpdump"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-c(?=[\\s=]|$))(?=.*(?:^|\\s)\\-nnni(?=[\\s=]|$))",
+  "desc": "Network Sniffing: Packet Capture Linux using tshark or tcpdump",
+  "source": "atomic-red-team 7fe741f7-b265-4951-a7c7-320889083b3e"
+ },
+ {
+  "id": "T1040",
+  "bins": [
+   "tshark"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-c(?=[\\s=]|$))(?=.*(?:^|\\s)\\-i(?=[\\s=]|$))",
+  "desc": "Network Sniffing: Packet Capture Linux using tshark or tcpdump",
+  "source": "atomic-red-team 7fe741f7-b265-4951-a7c7-320889083b3e"
+ },
+ {
+  "id": "T1048",
+  "bins": [
+   "openssl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])des3(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-salt(?=[\\s=]|$))",
+  "desc": "Exfiltration Over Alternative Protocol: Exfiltration Over Alternative Protocol - SSH",
+  "source": "atomic-red-team 7c3cb337-35ae-4d06-bf03-3032ed2ec268"
+ },
+ {
+  "id": "T1048",
+  "bins": [
+   "tar"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])czpf(?![A-Za-z0-9_]))",
+  "desc": "Exfiltration Over Alternative Protocol: Exfiltration Over Alternative Protocol - SSH",
+  "source": "atomic-red-team 7c3cb337-35ae-4d06-bf03-3032ed2ec268"
+ },
+ {
+  "id": "T1048.003",
+  "bins": [
+   "python3"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])http\\.server(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-m(?=[\\s=]|$))",
+  "desc": "Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol: Python3 http.server",
+  "source": "atomic-red-team 3ea1f938-f80a-4305-9aa8-431bc4867313"
+ },
+ {
+  "id": "T1053.006",
+  "bins": [
+   "systemd-run"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-\\-unit(?=[\\s=]|$))(?=.*(?:^|\\s)\\-\\-on\\-calendar(?=[\\s=]|$))",
+  "desc": "Scheduled Task/Job: Systemd Timers: Create a system level transient systemd service and timer",
+  "source": "atomic-red-team d3eda496-1fc0-49e9-aff5-3bec5da9fa22"
+ },
+ {
+  "id": "T1053.006",
+  "bins": [
+   "systemd-run"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-\\-user(?=[\\s=]|$))(?=.*(?:^|\\s)\\-\\-unit(?=[\\s=]|$))",
+  "desc": "Scheduled Task/Job: Systemd Timers: Create a user level transient systemd service and timer",
+  "source": "atomic-red-team 3de33f5b-62e5-4e63-a2a0-6fd8808c80ec"
+ },
+ {
+  "id": "T1056.001",
+  "bins": [
+   "auditctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])execve(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])CMDS(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-a(?=[\\s=]|$))",
+  "desc": "Input Capture: Keylogging: Auditd keylogger",
+  "source": "atomic-red-team a668edb9-334e-48eb-8c2e-5413a40867af"
+ },
+ {
+  "id": "T1056.001",
+  "bins": [
+   "ausearch"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])now(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-i(?=[\\s=]|$))(?=.*(?:^|\\s)\\-\\-start(?=[\\s=]|$))",
+  "desc": "Input Capture: Keylogging: Auditd keylogger",
+  "source": "atomic-red-team a668edb9-334e-48eb-8c2e-5413a40867af"
+ },
+ {
+  "id": "T1056.001",
+  "bins": [
+   "cp"
+  ],
+  "args": "(?=.*/etc/pam\\.d)(?=.*(?:^|\\s)\\-v(?=[\\s=]|$))",
+  "desc": "Input Capture: Keylogging: SSHD PAM keylogger",
+  "source": "atomic-red-team 81d7d2ad-d644-4b6a-bea7-28ffe43becca"
+ },
+ {
+  "id": "T1056.001",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])auditd(?![A-Za-z0-9_]))",
+  "desc": "Input Capture: Keylogging: SSHD PAM keylogger",
+  "source": "atomic-red-team 81d7d2ad-d644-4b6a-bea7-28ffe43becca"
+ },
+ {
+  "id": "T1059.004",
+  "bins": [
+   "cat"
+  ],
+  "args": "(?=.*/etc/passwd)",
+  "desc": "Command and Scripting Interpreter: Unix Shell: Change login shell",
+  "source": "atomic-red-team c7ac59cb-13cc-4622-81dc-6d2fee9bfac7"
+ },
+ {
+  "id": "T1059.004",
+  "bins": [
+   "chsh"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-s(?=[\\s=]|$))",
+  "desc": "Command and Scripting Interpreter: Unix Shell: Change login shell",
+  "source": "atomic-red-team c7ac59cb-13cc-4622-81dc-6d2fee9bfac7"
+ },
+ {
+  "id": "T1059.004",
+  "bins": [
+   "emacs"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-Q(?=[\\s=]|$))(?=.*(?:^|\\s)\\-nw(?=[\\s=]|$))",
+  "desc": "Command and Scripting Interpreter: Unix Shell: emacs spawning an interactive system shell",
+  "source": "atomic-red-team e0742e38-6efe-4dd4-ba5c-2078095b6156"
+ },
+ {
+  "id": "T1059.004",
+  "bins": [
+   "grep"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])SHELL(?![A-Za-z0-9_]))",
+  "desc": "Command and Scripting Interpreter: Unix Shell: What shell is running",
+  "source": "atomic-red-team 7b38e5cc-47be-44f0-a425-390305c76c17"
+ },
+ {
+  "id": "T1069.001",
+  "bins": [
+   "cat"
+  ],
+  "args": "(?=.*/etc/group)",
+  "desc": "Permission Groups Discovery: Local Groups: Permission Groups Discovery (Local)",
+  "source": "atomic-red-team 952931a4-af0b-4335-bbbe-73c8c5b327ae"
+ },
+ {
+  "id": "T1069.002",
+  "bins": [
+   "ldapsearch"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])sub(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])always(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-H(?=[\\s=]|$))",
+  "desc": "Permission Groups Discovery: Domain Groups: Active Directory Domain Search Using LDAP - Linux (Ubuntu)/macOS",
+  "source": "atomic-red-team d58d749c-4450-4975-a9e9-8b1d562755c2"
+ },
+ {
+  "id": "T1070.003",
+  "bins": [
+   "docker"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])container(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])prune(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-f(?=[\\s=]|$))",
+  "desc": "Indicator Removal: Clear Command History: Clear Docker Container Logs",
+  "source": "atomic-red-team 553b39f9-1e8c-47b1-abf5-8daf7b0391e9"
+ },
+ {
+  "id": "T1070.003",
+  "bins": [
+   "sshpass"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])ssh(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])hostname(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-p(?=[\\s=]|$))",
+  "desc": "Indicator Removal: Clear Command History: Disable Bash History Logging with SSH -T",
+  "source": "atomic-red-team 5f8abd62-f615-43c5-b6be-f780f25790a1"
+ },
+ {
+  "id": "T1070.003",
+  "bins": [
+   "truncate"
+  ],
+  "args": "(?=.*/var/lib/docker)(?=.*(?:^|\\s)\\-s(?=[\\s=]|$))",
+  "desc": "Indicator Removal: Clear Command History: Clear Docker Container Logs",
+  "source": "atomic-red-team 553b39f9-1e8c-47b1-abf5-8daf7b0391e9"
+ },
+ {
+  "id": "T1078.003",
+  "bins": [
+   "cat"
+  ],
+  "args": "(?=.*/etc/passwd)",
+  "desc": "Valid Accounts: Local Accounts: Login as nobody (Linux)",
+  "source": "atomic-red-team 3d2cd093-ee05-41bd-a802-59ee5c301b85"
+ },
+ {
+  "id": "T1078.003",
+  "bins": [
+   "chsh"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])nobody(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-shell(?=[\\s=]|$))",
+  "desc": "Valid Accounts: Local Accounts: Login as nobody (Linux)",
+  "source": "atomic-red-team 3d2cd093-ee05-41bd-a802-59ee5c301b85"
+ },
+ {
+  "id": "T1078.003",
+  "bins": [
+   "grep",
+   "su"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])nobody(?![A-Za-z0-9_]))",
+  "desc": "Valid Accounts: Local Accounts: Login as nobody (Linux)",
+  "source": "atomic-red-team 3d2cd093-ee05-41bd-a802-59ee5c301b85"
+ },
+ {
+  "id": "T1078.003",
+  "bins": [
+   "su"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])whoami(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-c(?=[\\s=]|$))",
+  "desc": "Valid Accounts: Local Accounts: Reactivate a locked/expired account (Linux)",
+  "source": "atomic-red-team d2b95631-62d7-45a3-aaef-0972cea97931"
+ },
+ {
+  "id": "T1078.003",
+  "bins": [
+   "su"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])whoami(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])nobody(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-c(?=[\\s=]|$))",
+  "desc": "Valid Accounts: Local Accounts: Login as nobody (Linux)",
+  "source": "atomic-red-team 3d2cd093-ee05-41bd-a802-59ee5c301b85"
+ },
+ {
+  "id": "T1078.003",
+  "bins": [
+   "usermod"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])nobody(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-password(?=[\\s=]|$))",
+  "desc": "Valid Accounts: Local Accounts: Login as nobody (Linux)",
+  "source": "atomic-red-team 3d2cd093-ee05-41bd-a802-59ee5c301b85"
+ },
+ {
+  "id": "T1082",
+  "bins": [
+   "grep"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])amazon(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-i(?=[\\s=]|$))",
+  "desc": "System Information Discovery: Linux VM Check via Hardware",
+  "source": "atomic-red-team 31dad7ad-2286-4c02-ae92-274418c85fec"
+ },
+ {
+  "id": "T1082",
+  "bins": [
+   "grep"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])vbox(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-i(?=[\\s=]|$))",
+  "desc": "System Information Discovery: FreeBSD VM Check via Kernel Modules",
+  "source": "atomic-red-team eefe6a49-d88b-41d8-8fc2-b46822da90d3"
+ },
+ {
+  "id": "T1082",
+  "bins": [
+   "grep"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])vmm(?![A-Za-z0-9_]))",
+  "desc": "System Information Discovery: FreeBSD List Kernel Modules",
+  "source": "atomic-red-team 4947897f-643a-4b75-b3f5-bed6885749f6"
+ },
+ {
+  "id": "T1082",
+  "bins": [
+   "grep"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])vmm(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-i(?=[\\s=]|$))",
+  "desc": "System Information Discovery: FreeBSD VM Check via Kernel Modules",
+  "source": "atomic-red-team eefe6a49-d88b-41d8-8fc2-b46822da90d3"
+ },
+ {
+  "id": "T1082",
+  "bins": [
+   "grep"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])vmw(?![A-Za-z0-9_]))",
+  "desc": "System Information Discovery: Linux List Kernel Modules",
+  "source": "atomic-red-team 034fe21c-3186-49dd-8d5d-128b35f181c7"
+ },
+ {
+  "id": "T1082",
+  "bins": [
+   "kmod"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])list(?![A-Za-z0-9_]))",
+  "desc": "System Information Discovery: Linux List Kernel Modules",
+  "source": "atomic-red-team 034fe21c-3186-49dd-8d5d-128b35f181c7"
+ },
+ {
+  "id": "T1083",
+  "bins": [
+   "findmnt"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])nfs(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-t(?=[\\s=]|$))",
+  "desc": "File and Directory Discovery: Identifying Network Shares - Linux",
+  "source": "atomic-red-team 361fe49d-0c19-46ec-a483-ccb92d38e88e"
+ },
+ {
+  "id": "T1087.001",
+  "bins": [
+   "cat",
+   "grep"
+  ],
+  "args": "(?=.*/etc/passwd)",
+  "desc": "Account Discovery: Local Account: Enumerate all accounts (Local)",
+  "source": "atomic-red-team f8aab3dd-5990-4bf8-b8ab-2226c951696f"
+ },
+ {
+  "id": "T1087.001",
+  "bins": [
+   "grep"
+  ],
+  "args": "(?=.*/etc/passwd)(?=.*(?<![A-Za-z0-9_])x:0:(?![A-Za-z0-9_]))",
+  "desc": "Account Discovery: Local Account: View accounts with UID 0",
+  "source": "atomic-red-team c955a599-3653-4fe5-b631-f11c00eb0397"
+ },
+ {
+  "id": "T1087.002",
+  "bins": [
+   "ldapdomaindump"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-u(?=[\\s=]|$))(?=.*(?:^|\\s)\\-p(?=[\\s=]|$))",
+  "desc": "Account Discovery: Domain Account: Account Enumeration with LDAPDomainDump",
+  "source": "atomic-red-team a54d497e-8dbe-4558-9895-44944baa395f"
+ },
+ {
+  "id": "T1087.002",
+  "bins": [
+   "ldapsearch"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])sub(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])always(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-H(?=[\\s=]|$))",
+  "desc": "Account Discovery: Domain Account: Active Directory Domain Search",
+  "source": "atomic-red-team 096b6d2a-b63f-4100-8fa0-525da4cd25ca"
+ },
+ {
+  "id": "T1090.003",
+  "bins": [
+   "service",
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])tor(?![A-Za-z0-9_]))",
+  "desc": "Proxy: Multi-hop Proxy: Tor Proxy Usage - Debian/Ubuntu/FreeBSD",
+  "source": "atomic-red-team 5ff9d047-6e9c-4357-b39b-5cf89d9b59c7"
+ },
+ {
+  "id": "T1110.001",
+  "bins": [
+   "useradd"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])sudo(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-G(?=[\\s=]|$))",
+  "desc": "Brute Force: Password Guessing: SUDO Brute Force - Debian",
+  "source": "atomic-red-team ba1bf0b6-f32b-4db0-b7cc-d78cacc76700"
+ },
+ {
+  "id": "T1110.001",
+  "bins": [
+   "useradd"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])wheel(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-G(?=[\\s=]|$))",
+  "desc": "Brute Force: Password Guessing: SUDO Brute Force - Redhat",
+  "source": "atomic-red-team 4097bc00-5eeb-4d56-aaf9-287d60351d95"
+ },
+ {
+  "id": "T1113",
+  "bins": [
+   "import"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-window(?=[\\s=]|$))",
+  "desc": "Screen Capture: Capture Linux Desktop using Import Tool",
+  "source": "atomic-red-team 9cd1cccb-91e4-4550-9139-e20a586fcea1"
+ },
+ {
+  "id": "T1113",
+  "bins": [
+   "xwd"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-root(?=[\\s=]|$))(?=.*(?:^|\\s)\\-out(?=[\\s=]|$))",
+  "desc": "Screen Capture: X Windows Capture",
+  "source": "atomic-red-team 8206dd0c-faf6-4d74-ba13-7fbe13dce6ac"
+ },
+ {
+  "id": "T1113",
+  "bins": [
+   "xwud"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-in(?=[\\s=]|$))",
+  "desc": "Screen Capture: X Windows Capture",
+  "source": "atomic-red-team 8206dd0c-faf6-4d74-ba13-7fbe13dce6ac"
+ },
+ {
+  "id": "T1115",
+  "bins": [
+   "apt"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])install(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])xclip(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-y(?=[\\s=]|$))",
+  "desc": "Clipboard Data: Add or copy content to clipboard with xClip",
+  "source": "atomic-red-team ee363e53-b083-4230-aff3-f8d955f2d5bb"
+ },
+ {
+  "id": "T1115",
+  "bins": [
+   "xclip"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-o(?=[\\s=]|$))",
+  "desc": "Clipboard Data: Add or copy content to clipboard with xClip",
+  "source": "atomic-red-team ee363e53-b083-4230-aff3-f8d955f2d5bb"
+ },
+ {
+  "id": "T1115",
+  "bins": [
+   "xclip"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])clip(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-sel(?=[\\s=]|$))",
+  "desc": "Clipboard Data: Add or copy content to clipboard with xClip",
+  "source": "atomic-red-team ee363e53-b083-4230-aff3-f8d955f2d5bb"
+ },
+ {
+  "id": "T1135",
+  "bins": [
+   "smbstatus"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-\\-shares(?=[\\s=]|$))",
+  "desc": "Network Share Discovery: Network Share Discovery - linux",
+  "source": "atomic-red-team 875805bc-9e86-4e87-be86-3a5527315cae"
+ },
+ {
+  "id": "T1136.002",
+  "bins": [
+   "ldapadd"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-H(?=[\\s=]|$))(?=.*(?:^|\\s)\\-x(?=[\\s=]|$))",
+  "desc": "Create Account: Domain Account: Active Directory Create Admin Account",
+  "source": "atomic-red-team 562aa072-524e-459a-ba2b-91f1afccf5ab"
+ },
+ {
+  "id": "T1195.002",
+  "bins": [
+   "kubectl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])run(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-image(?=[\\s=]|$))",
+  "desc": "Supply Chain Compromise: Compromise Software Supply Chain: Simulate npm package installation on a Linux system",
+  "source": "atomic-red-team a9604672-cd46-493b-b58f-fd4124c22dd3"
+ },
+ {
+  "id": "T1201",
+  "bins": [
+   "cat"
+  ],
+  "args": "(?=.*/etc/pam\\.d)",
+  "desc": "Password Policy Discovery: Examine password complexity policy - Ubuntu",
+  "source": "atomic-red-team 085fe567-ac84-47c7-ac4c-2688ce28265b"
+ },
+ {
+  "id": "T1201",
+  "bins": [
+   "cat"
+  ],
+  "args": "(?=.*/etc/security)",
+  "desc": "Password Policy Discovery: Examine password complexity policy - CentOS/RHEL 7.x",
+  "source": "atomic-red-team 78a12e65-efff-4617-bc01-88f17d71315d"
+ },
+ {
+  "id": "T1529",
+  "bins": [
+   "halt"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-p(?=[\\s=]|$))",
+  "desc": "System Shutdown/Reboot: Shutdown System via `halt` - FreeBSD/Linux",
+  "source": "atomic-red-team 918f70ab-e1ef-49ff-bc57-b27021df84dd"
+ },
+ {
+  "id": "T1529",
+  "bins": [
+   "halt",
+   "poweroff"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-\\-reboot(?=[\\s=]|$))",
+  "desc": "System Shutdown/Reboot: Reboot System via `halt` - Linux",
+  "source": "atomic-red-team 78f92e14-f1e9-4446-b3e9-f1b921f2459e"
+ },
+ {
+  "id": "T1529",
+  "bins": [
+   "shutdown"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-h(?=[\\s=]|$))",
+  "desc": "System Shutdown/Reboot: Shutdown System via `shutdown` - FreeBSD/macOS/Linux",
+  "source": "atomic-red-team 4963a81e-a3ad-4f02-adda-812343b351de"
+ },
+ {
+  "id": "T1543.002",
+  "bins": [
+   "chmod"
+  ],
+  "args": "(?=.*/etc/init\\.d)",
+  "desc": "Create or Modify System Process: Systemd Service: Create Systemd Service file,  Enable the service , Modify and Reload the service.",
+  "source": "atomic-red-team c35ac4a8-19de-43af-b9f8-755da7e89c89"
+ },
+ {
+  "id": "T1543.002",
+  "bins": [
+   "loginctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])enable\\-linger(?![A-Za-z0-9_]))",
+  "desc": "Create or Modify System Process: Systemd Service: TeamPCP Aqua Trivy Persistence",
+  "source": "atomic-red-team a29738b0-0e14-488c-984f-6a851fcdbcfe"
+ },
+ {
+  "id": "T1543.002",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])daemon\\-reload(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-user(?=[\\s=]|$))",
+  "desc": "Create or Modify System Process: Systemd Service: TeamPCP Aqua Trivy Persistence",
+  "source": "atomic-red-team a29738b0-0e14-488c-984f-6a851fcdbcfe"
+ },
+ {
+  "id": "T1543.002",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])enable(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])sysmon\\.service(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-user(?=[\\s=]|$))",
+  "desc": "Create or Modify System Process: Systemd Service: TeamPCP Aqua Trivy Persistence",
+  "source": "atomic-red-team a29738b0-0e14-488c-984f-6a851fcdbcfe"
+ },
+ {
+  "id": "T1543.002",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])sysmon\\.service(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-user(?=[\\s=]|$))",
+  "desc": "Create or Modify System Process: Systemd Service: TeamPCP Aqua Trivy Persistence",
+  "source": "atomic-red-team a29738b0-0e14-488c-984f-6a851fcdbcfe"
+ },
+ {
+  "id": "T1543.002",
+  "bins": [
+   "tee"
+  ],
+  "args": "(?=.*/etc/init\\.d)(?=.*(?:^|\\s)\\-a(?=[\\s=]|$))",
+  "desc": "Create or Modify System Process: Systemd Service: Create Systemd Service file,  Enable the service , Modify and Reload the service.",
+  "source": "atomic-red-team c35ac4a8-19de-43af-b9f8-755da7e89c89"
+ },
+ {
+  "id": "T1546.004",
+  "bins": [
+   "su"
+  ],
+  "args": "(?=.*\\.bash_logout)(?=.*(?:^|\\s)\\-l(?=[\\s=]|$))",
+  "desc": "Event Triggered Execution: Unix Shell Configuration Modification: Create/Append to .bash_logout",
+  "source": "atomic-red-team 37ad2f24-7c53-4a50-92da-427a4ad13f58"
+ },
+ {
+  "id": "T1548.001",
+  "bins": [
+   "chmod"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])g\\+xs(?![A-Za-z0-9_]))",
+  "desc": "Abuse Elevation Control Mechanism: Setuid and Setgid: Set a SetGID flag on file",
+  "source": "atomic-red-team db55f666-7cba-46c6-9fe6-205a05c3242c"
+ },
+ {
+  "id": "T1548.001",
+  "bins": [
+   "chmod"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])u\\+s(?![A-Za-z0-9_]))",
+  "desc": "Abuse Elevation Control Mechanism: Setuid and Setgid: Make and modify binary from C source",
+  "source": "atomic-red-team 896dfe97-ae43-4101-8e96-9a7996555d80"
+ },
+ {
+  "id": "T1548.001",
+  "bins": [
+   "chmod"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])u\\+xs(?![A-Za-z0-9_]))",
+  "desc": "Abuse Elevation Control Mechanism: Setuid and Setgid: Set a SetUID flag on file",
+  "source": "atomic-red-team 759055b3-3885-4582-a8ec-c00c9d64dd79"
+ },
+ {
+  "id": "T1548.003",
+  "bins": [
+   "cat",
+   "vim",
+   "ee"
+  ],
+  "args": "(?=.*/etc/sudoers)",
+  "desc": "Abuse Elevation Control Mechanism: Sudo and Sudo Caching: Sudo usage",
+  "source": "atomic-red-team 150c3a08-ee6e-48a6-aeaf-3659d24ceb4e"
+ },
+ {
+  "id": "T1548.003",
+  "bins": [
+   "sed"
+  ],
+  "args": "(?=.*/etc/sudoers)(?=.*(?:^|\\s)\\-i(?=[\\s=]|$))",
+  "desc": "Abuse Elevation Control Mechanism: Sudo and Sudo Caching: Unlimited sudo cache timeout",
+  "source": "atomic-red-team a7b17659-dd5e-46f7-b7d1-e6792c91d0bc"
+ },
+ {
+  "id": "T1548.003",
+  "bins": [
+   "visudo"
+  ],
+  "args": "(?=.*/etc/sudoers)(?=.*(?:^|\\s)\\-c(?=[\\s=]|$))(?=.*(?:^|\\s)\\-f(?=[\\s=]|$))",
+  "desc": "Abuse Elevation Control Mechanism: Sudo and Sudo Caching: Unlimited sudo cache timeout",
+  "source": "atomic-red-team a7b17659-dd5e-46f7-b7d1-e6792c91d0bc"
+ },
+ {
+  "id": "T1552.001",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])my\\.cnf(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-name(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Credentials In Files: Find system database configuration files",
+  "source": "atomic-red-team d1665562-c389-49fc-9cbe-92236816a105"
+ },
+ {
+  "id": "T1552.001",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])redis\\.conf(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-name(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Credentials In Files: Find system database configuration files",
+  "source": "atomic-red-team d1665562-c389-49fc-9cbe-92236816a105"
+ },
+ {
+  "id": "T1552.001",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])token(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-name(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Credentials In Files: Find OCI credentials",
+  "source": "atomic-red-team 9d9c22c9-fa97-4008-a204-478cf68c40af"
+ },
+ {
+  "id": "T1552.001",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*/etc/kubernetes)(?=.*(?:^|\\s)\\-name(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Credentials In Files: Find Kubernetes cluster configuration files",
+  "source": "atomic-red-team af664fc0-0772-4866-a661-d49a22a13487"
+ },
+ {
+  "id": "T1552.001",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*\\.kube/config)(?=.*(?:^|\\s)\\-path(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Credentials In Files: Find Kubernetes user configuration files",
+  "source": "atomic-red-team 14575d1f-16b3-4a0b-8986-540e42e6a6cc"
+ },
+ {
+  "id": "T1552.001",
+  "bins": [
+   "grep"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])password(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-ri(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Credentials In Files: Extract passwords with grep",
+  "source": "atomic-red-team bd4cf0d1-7646-474e-8610-78ccf5a097c4"
+ },
+ {
+  "id": "T1552.004",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])id_rsa(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-name(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Private Keys: Copy Private SSH Keys with CP",
+  "source": "atomic-red-team 7c247dc7-5128-4643-907b-73a76d9135c3"
+ },
+ {
+  "id": "T1552.004",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])id_rsa(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])gcp(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-name(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Private Keys: Copy Private SSH Keys with CP (freebsd)",
+  "source": "atomic-red-team 12e4a260-a7fd-4ed8-bf18-1a28c1395775"
+ },
+ {
+  "id": "T1552.004",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])id_rsa(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])rsync(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-name(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Private Keys: Copy Private SSH Keys with rsync",
+  "source": "atomic-red-team 864bb0b2-6bb5-489a-b43b-a77b3a16d68a"
+ },
+ {
+  "id": "T1552.004",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])rsync(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-type(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Private Keys: Copy the users GnuPG directory with rsync",
+  "source": "atomic-red-team 2a5a0601-f5fb-4e2e-aa09-73282ae6afca"
+ },
+ {
+  "id": "T1552.007",
+  "bins": [
+   "kubectl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])exec(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])cat(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-context(?=[\\s=]|$))",
+  "desc": "Unsecured Credentials: Container API: Cat the contents of a Kubernetes service account token file",
+  "source": "atomic-red-team 788e0019-a483-45da-bcfe-96353d46820f"
+ },
+ {
+  "id": "T1553.004",
+  "bins": [
+   "openssl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])genrsa(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-out(?=[\\s=]|$))",
+  "desc": "Subvert Trust Controls: Install Root Certificate: Install root CA on CentOS/RHEL",
+  "source": "atomic-red-team 9c096ec4-fd42-419d-a762-d64cc950627e"
+ },
+ {
+  "id": "T1560.001",
+  "bins": [
+   "openssl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])enc(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-aes\\-256\\-cbc(?=[\\s=]|$))",
+  "desc": "Archive Collected Data: Archive via Utility: Encrypts collected data with AES-256 and Base64",
+  "source": "atomic-red-team a743e3a6-e8b2-4a30-abe7-ca85d201b5d3"
+ },
+ {
+  "id": "T1567.004",
+  "bins": [
+   "curl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])POST(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-s(?=[\\s=]|$))",
+  "desc": "Exfiltration Over Web Service: Exfiltration Over Webhook: Exfiltrate staged data to a Slack webhook with curl (sh)",
+  "source": "atomic-red-team c666acd6-6ff5-4d28-9490-195d89cd4337"
+ },
+ {
+  "id": "T1569.003",
+  "bins": [
+   "sed"
+  ],
+  "args": "(?=.*/etc/systemd/system)(?=.*(?:^|\\s)\\-i(?=[\\s=]|$))",
+  "desc": "System Services: Systemctl: Modify Existing systemd Service to Execute Malicious Command",
+  "source": "atomic-red-team 6123928f-6389-4914-8d25-a5d69bd657fa"
+ },
+ {
+  "id": "T1569.003",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])link(?![A-Za-z0-9_]))",
+  "desc": "System Services: Systemctl: Create systemd Service Unit from /tmp (Unusual Location)",
+  "source": "atomic-red-team a1fa406e-2354-4a24-b6d6-94157e7564d4"
+ },
+ {
+  "id": "T1569.003",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])list\\-unit\\-files(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-type(?=[\\s=]|$))",
+  "desc": "System Services: Systemctl: Enumerate All systemd Services Using systemctl",
+  "source": "atomic-red-team 1e5be8d4-605a-4acb-8709-2f80b2d8ea95"
+ },
+ {
+  "id": "T1569.003",
+  "bins": [
+   "systemd-run"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-\\-unit(?=[\\s=]|$))(?=.*(?:^|\\s)\\-\\-wait(?=[\\s=]|$))",
+  "desc": "System Services: Systemctl: Execute Command via Transient systemd Service (systemd-run)",
+  "source": "atomic-red-team a73a886f-23c5-4e8f-b1ab-b1bbc1f5e236"
+ },
+ {
+  "id": "T1572",
+  "bins": [
+   "code"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])tunnel(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-accept\\-server\\-license\\-terms(?=[\\s=]|$))",
+  "desc": "Protocol Tunneling: VSCode tunnels (Linux/macOS)",
+  "source": "atomic-red-team b877943f-0377-44f4-8477-f79db7f07c4d"
+ },
+ {
+  "id": "T1572",
+  "bins": [
+   "frpc"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-c(?=[\\s=]|$))",
+  "desc": "Protocol Tunneling: Install and Run frpc Reverse Proxy Client",
+  "source": "atomic-red-team f54179ee-c782-4fe3-b836-213d3bda66a2"
+ },
+ {
+  "id": "T1572",
+  "bins": [
+   "gost"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-L(?=[\\s=]|$))",
+  "desc": "Protocol Tunneling: Install and Run gost Tunnel Proxy",
+  "source": "atomic-red-team 3afc90c4-90b3-44af-8d14-52852abe7258"
+ },
+ {
+  "id": "T1578.002",
+  "bins": [
+   "aws"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])ec2(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])create\\-launch\\-template(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-launch\\-template\\-name(?=[\\s=]|$))",
+  "desc": "Modify Cloud Compute Infrastructure: Create Cloud Instance: Create EC2 Instance from Launch Template",
+  "source": "atomic-red-team 09186a16-e7f1-4d26-9524-6999a95a2ea5"
+ },
+ {
+  "id": "T1578.002",
+  "bins": [
+   "aws"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])ec2(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])run\\-instances(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-image\\-id(?=[\\s=]|$))",
+  "desc": "Modify Cloud Compute Infrastructure: Create Cloud Instance: Create EC2 Instance from Launch Template",
+  "source": "atomic-red-team 09186a16-e7f1-4d26-9524-6999a95a2ea5"
+ },
+ {
+  "id": "T1614.001",
+  "bins": [
+   "grep",
+   "printenv"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])LANG(?![A-Za-z0-9_]))",
+  "desc": "System Location Discovery: System Language Discovery: Discover System Language by Environment Variable Query",
+  "source": "atomic-red-team cb8f7cdc-36c4-4ed0-befc-7ad7d24dfd7a"
+ },
+ {
+  "id": "T1614.001",
+  "bins": [
+   "localectl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])status(?![A-Za-z0-9_]))",
+  "desc": "System Location Discovery: System Language Discovery: Discover System Language with localectl",
+  "source": "atomic-red-team 07ce871a-b3c3-44a3-97fa-a20118fdc7c9"
+ },
+ {
+  "id": "T1652",
+  "bins": [
+   "find"
+  ],
+  "args": "(?=.*/lib/modules)(?=.*(?:^|\\s)\\-name(?=[\\s=]|$))",
+  "desc": "Device Driver Discovery: Enumerate Kernel Driver Files (Linux)",
+  "source": "atomic-red-team 13c0fef5-9be9-4d7f-9c6b-901624e53770"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "chkconfig"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])off(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])cbdaemon(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify Tools: Disable Cb Response",
+  "source": "atomic-red-team ae8943f7-0f8d-44de-962d-fbc2e2f03eb8"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "mdatp"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])config(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])real\\-time\\-protection(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-\\-value(?=[\\s=]|$))",
+  "desc": "Disable or Modify Tools: Tamper with Defender ATP on Linux/MacOS",
+  "source": "atomic-red-team 40074085-dbc8-492b-90a3-11bcfc52fda8"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "service"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])cbdaemon(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])stop(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify Tools: Disable Cb Response",
+  "source": "atomic-red-team ae8943f7-0f8d-44de-962d-fbc2e2f03eb8"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "service"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])syslogd(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])stop(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify Tools: Disable syslog (freebsd)",
+  "source": "atomic-red-team db9de996-441e-4ae0-947b-61b6871e2fdf"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "swapon",
+   "swapoff"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-a(?=[\\s=]|$))",
+  "desc": "Disable or Modify Tools: Disable Memory Swap",
+  "source": "atomic-red-team e74e4c63-6fde-4ad2-9ee8-21c3a1733114"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])disable(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])cbdaemon(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify Tools: Disable Cb Response",
+  "source": "atomic-red-team ae8943f7-0f8d-44de-962d-fbc2e2f03eb8"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])disable(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])falcon\\-sensor\\.service(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify Tools: Stop Crowdstrike Falcon on Linux",
+  "source": "atomic-red-team 828a1278-81cc-4802-96ab-188bf29ca77d"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])stop(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])cbdaemon(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify Tools: Disable Cb Response",
+  "source": "atomic-red-team ae8943f7-0f8d-44de-962d-fbc2e2f03eb8"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])stop(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])falcon\\-sensor\\.service(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify Tools: Stop Crowdstrike Falcon on Linux",
+  "source": "atomic-red-team 828a1278-81cc-4802-96ab-188bf29ca77d"
+ },
+ {
+  "id": "T1685",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])stop(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])systemd\\-journald(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify Tools: Disable journal logging via systemctl utility",
+  "source": "atomic-red-team c3a377f9-1203-4454-aa35-9d391d34768f"
+ },
+ {
+  "id": "T1685.004",
+  "bins": [
+   "auditctl"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-D(?=[\\s=]|$))",
+  "desc": "Disable or Modify Tools: Disable or Modify Linux Audit System Log: Delete all auditd rules using auditctl",
+  "source": "atomic-red-team 33a29ab1-cabb-407f-9448-269041bf2856"
+ },
+ {
+  "id": "T1685.004",
+  "bins": [
+   "auditctl"
+  ],
+  "args": "(?=.*(?:^|\\s)\\-e(?=[\\s=]|$))",
+  "desc": "Disable or Modify Tools: Disable or Modify Linux Audit System Log: Disable auditd using auditctl",
+  "source": "atomic-red-team 7906f0a6-b527-46ee-9026-6e81a9184e08"
+ },
+ {
+  "id": "T1685.006",
+  "bins": [
+   "rm"
+  ],
+  "args": "(?=.*/var/log)(?=.*(?:^|\\s)\\-rf(?=[\\s=]|$))",
+  "desc": "Disable or Modify Tools: Clear Linux or Mac System Logs: rm -rf",
+  "source": "atomic-red-team bd8ccc45-d632-481e-b7cf-c467627d68f9"
+ },
+ {
+  "id": "T1685.006",
+  "bins": [
+   "truncate"
+  ],
+  "args": "(?=.*/var/log)(?=.*(?:^|\\s)\\-\\-size(?=[\\s=]|$))",
+  "desc": "Disable or Modify Tools: Clear Linux or Mac System Logs: Truncate system log files via truncate utility (freebsd)",
+  "source": "atomic-red-team 14033063-ee04-4eaf-8f5d-ba07ca7a097c"
+ },
+ {
+  "id": "T1685.006",
+  "bins": [
+   "truncate"
+  ],
+  "args": "(?=.*/var/log)(?=.*(?:^|\\s)\\-s(?=[\\s=]|$))",
+  "desc": "Disable or Modify Tools: Clear Linux or Mac System Logs: Truncate system log files via truncate utility (freebsd)",
+  "source": "atomic-red-team 14033063-ee04-4eaf-8f5d-ba07ca7a097c"
+ },
+ {
+  "id": "T1685.006",
+  "bins": [
+   "unlink"
+  ],
+  "args": "(?=.*/var/log)",
+  "desc": "Disable or Modify Tools: Clear Linux or Mac System Logs: Delete system log files via unlink utility (freebsd)",
+  "source": "atomic-red-team 45ad4abd-19bd-4c5f-a687-41f3eee8d8c2"
+ },
+ {
+  "id": "T1686",
+  "bins": [
+   "iptables"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])tcp(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])DROP(?![A-Za-z0-9_]))(?=.*(?:^|\\s)\\-D(?=[\\s=]|$))",
+  "desc": "Disable or Modify System Firewall: Modify/delete iptables firewall rules",
+  "source": "atomic-red-team 899a7fb5-d197-4951-8614-f19ac4a73ad4"
+ },
+ {
+  "id": "T1686",
+  "bins": [
+   "service"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])stop(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify System Firewall: Stop/Start Packet Filter",
+  "source": "atomic-red-team 0ca82ed1-0a94-4774-9a9a-a2c83a8022b7"
+ },
+ {
+  "id": "T1686",
+  "bins": [
+   "systemctl"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])stop(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])ufw(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify System Firewall: Stop/Start UFW firewall systemctl",
+  "source": "atomic-red-team 9fd99609-1854-4f3c-b47b-97d9a5972bd1"
+ },
+ {
+  "id": "T1686",
+  "bins": [
+   "ufw"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])logging(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])off(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify System Firewall: Turn off UFW logging",
+  "source": "atomic-red-team 8a95b832-2c2a-494d-9cb0-dc9dd97c8bad"
+ },
+ {
+  "id": "T1686",
+  "bins": [
+   "ufw"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])prepend(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])deny(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify System Firewall: Add and delete UFW firewall rules",
+  "source": "atomic-red-team b2563a4e-c4b8-429c-8d47-d5bcb227ba7a"
+ },
+ {
+  "id": "T1686",
+  "bins": [
+   "ufw"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])status(?![A-Za-z0-9_]))(?=.*(?<![A-Za-z0-9_])numbered(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify System Firewall: Add and delete UFW firewall rules",
+  "source": "atomic-red-team b2563a4e-c4b8-429c-8d47-d5bcb227ba7a"
+ },
+ {
+  "id": "T1686",
+  "bins": [
+   "ufw",
+   "service"
+  ],
+  "args": "(?=.*(?<![A-Za-z0-9_])disable(?![A-Za-z0-9_]))",
+  "desc": "Disable or Modify System Firewall: Stop/Start UFW firewall",
+  "source": "atomic-red-team fe135572-edcd-49a2-afe6-1d39521c5a9a"
+ },
+ {
+  "id": "T1690",
+  "bins": [
+   "ls"
+  ],
+  "args": "(?=.*\\.bash_logout)(?=.*(?:^|\\s)\\-la(?=[\\s=]|$))",
+  "desc": "Prevent Command History Logging: Setting the HISTIGNORE environment variable",
+  "source": "atomic-red-team f12acddb-7502-4ce6-a146-5b62c59592f1"
+ },
+ {
+  "id": "T1595.002",
+  "phase": "Reconnaissance",
+  "priority_only": true,
+  "bins": [
+   "acunetix",
+   "nessus",
+   "nikto",
+   "nuclei",
+   "openvas",
+   "sqlmap"
+  ],
+  "args": "-h|-t|scan|--script",
+  "args_or_cmd": true,
+  "desc": "Vulnerability Scanning Activity (vulnerability scanning tools)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1595.001",
+  "phase": "Reconnaissance",
+  "priority_only": true,
+  "bins": [
+   "masscan",
+   "naabu",
+   "nmap",
+   "rustscan",
+   "zmap"
+  ],
+  "args": "-p|-sS|-sT|--rate|-oG",
+  "args_or_cmd": true,
+  "desc": "Active Port Scanning",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1593.002",
+  "phase": "Reconnaissance",
+  "priority_only": true,
+  "bins": [
+   "cewl",
+   "gospider",
+   "hakrawler",
+   "photon"
+  ],
+  "bin_pattern": "cewl|gospider|hakrawler|wget --mirror|photon",
+  "args": "-w|-m|spider|crawl|--depth",
+  "args_or_cmd": true,
+  "desc": "Web Spidering/Wordlist Generation",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1594",
+  "phase": "Reconnaissance",
+  "priority_only": true,
+  "bins": [
+   "dirb",
+   "dirsearch",
+   "feroxbuster",
+   "ffuf",
+   "gobuster"
+  ],
+  "args": "-u|-w|-x|dir|fuzz",
+  "args_or_cmd": true,
+  "desc": "Web Directory/File Brute Forcing",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1590.002",
+  "phase": "Reconnaissance",
+  "priority_only": true,
+  "bins": [
+   "amass",
+   "dnsenum",
+   "dnsrecon",
+   "fierce",
+   "sublist3r"
+  ],
+  "bin_pattern": "dnsenum|dnsrecon|sublist3r|amass|fierce|dig axfr",
+  "args": "axfr|enum|brute|subdomain",
+  "args_or_cmd": true,
+  "desc": "DNS Enumeration/Zone Transfer",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1596",
+  "phase": "Reconnaissance",
+  "priority_only": true,
+  "bins": [
+   "censys",
+   "searchsploit",
+   "shodan"
+  ],
+  "args": "search|query|host|ip",
+  "args_or_cmd": true,
+  "desc": "Querying Technical Databases",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1587.001",
+  "phase": "Resource Development",
+  "priority_only": true,
+  "bins": [
+   "gcc",
+   "make",
+   "msfvenom",
+   "pyinstaller"
+  ],
+  "bin_pattern": "gcc|make|go build|cargo build|pyinstaller|msfvenom",
+  "args": "-o|build|dist|pyinstaller|cx_Freeze",
+  "args_or_cmd": true,
+  "desc": "Malware Compilation/Building on Host",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1587.003",
+  "phase": "Resource Development",
+  "priority_only": true,
+  "bins": [
+   "certutil",
+   "keytool",
+   "makecert",
+   "openssl"
+  ],
+  "args": "req -new|-newkey|-days|-selfsigned|-keyout",
+  "args_or_cmd": true,
+  "desc": "Generating Self-Signed Certificates",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1588.002",
+  "phase": "Resource Development",
+  "priority_only": true,
+  "bins": [
+   "curl",
+   "wget"
+  ],
+  "bin_pattern": "git clone|wget|curl",
+  "args": "exploitdb|github\\.com.*(sqlmap|metasploit|covenant|sliver|havoc)|packetstorm",
+  "args_or_cmd": true,
+  "desc": "Downloading Hacking Tools/Exploits",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1608.001",
+  "phase": "Resource Development",
+  "priority_only": true,
+  "bins": [
+   "aws",
+   "az",
+   "ftp",
+   "git",
+   "gsutil",
+   "scp"
+  ],
+  "bin_pattern": "aws|az|gsutil|git|scp|ftp|curl -T",
+  "args": "s3 cp|blob upload|push|ftp://",
+  "args_or_cmd": true,
+  "desc": "Staging/Uploading Malware to External Infrastructure",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1583.004",
+  "phase": "Resource Development",
+  "priority_only": true,
+  "bin_pattern": "aws ec2|az vm|doctl compute|gcloud compute",
+  "args": "run-instances|create-instances|vm create|droplet create",
+  "args_or_cmd": true,
+  "desc": "Provisioning Rogue Cloud Instances",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1190",
+  "phase": "Initial Access",
+  "priority_only": true,
+  "bin_pattern": "bash|sh|powershell|cmd\\.exe|/bin/sh|/bin/bash",
+  "args": "java|php|node|httpd|tomcat|jboss|nginx|apache|struts|weblogic",
+  "args_or_cmd": true,
+  "desc": "Web process spawning shell (potential RCE)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1133",
+  "phase": "Initial Access",
+  "priority_only": true,
+  "bins": [
+   "bash",
+   "nc",
+   "ncat",
+   "netcat",
+   "openssl",
+   "sh",
+   "socat"
+  ],
+  "args": "bash -i|/dev/tcp/|nc -e|exec sh|0>&1",
+  "args_or_cmd": true,
+  "desc": "Reverse Shell Execution",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1091",
+  "phase": "Initial Access",
+  "priority_only": true,
+  "bins": [
+   "mount"
+  ],
+  "args": "/dev/sd[b-z][0-9]|/media/|/mnt/usb",
+  "args_or_cmd": true,
+  "desc": "Mounting Removable Media",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1195",
+  "phase": "Initial Access",
+  "priority_only": true,
+  "bin_pattern": "npm install|pip install|gem install|go get",
+  "args": "http://|https://|git://|\\.sh|\\.py",
+  "args_or_cmd": true,
+  "desc": "Suspicious Package Installation (supply-chain/malicious package)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1199",
+  "phase": "Initial Access",
+  "priority_only": true,
+  "bin_pattern": "echo.*authorized_keys|tee.*authorized_keys",
+  "args": "ssh-rsa|ssh-ed25519",
+  "args_or_cmd": true,
+  "desc": "Trusted Relationship Setup (adding SSH public key)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1059.004",
+  "phase": "Execution",
+  "priority_only": true,
+  "bins": [
+   "bash",
+   "dash",
+   "fish",
+   "ksh",
+   "sh",
+   "zsh"
+  ],
+  "args": "-c|--eval|\\.sh|\\.bash|\\|.*bash|\\|.*sh",
+  "args_or_cmd": true,
+  "desc": "Unix Shell Script Execution",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1059.006",
+  "phase": "Execution",
+  "priority_only": true,
+  "bins": [
+   "python",
+   "python2",
+   "python3"
+  ],
+  "args": "-c|import socket|import subprocess|import os",
+  "args_or_cmd": true,
+  "desc": "Python Script/Inline Execution",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1609",
+  "phase": "Execution",
+  "priority_only": true,
+  "bins": [
+   "crictl",
+   "ctr",
+   "docker",
+   "kubectl",
+   "podman"
+  ],
+  "args": "exec|run|attach|cp",
+  "args_or_cmd": true,
+  "desc": "Container Execution/Administration",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1569.002",
+  "phase": "Execution",
+  "priority_only": true,
+  "bins": [
+   "initctl",
+   "rc-service",
+   "service",
+   "systemctl"
+  ],
+  "args": "start|stop|restart|reload|status",
+  "args_or_cmd": true,
+  "desc": "System Service Execution",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1053.001",
+  "phase": "Execution",
+  "priority_only": true,
+  "bins": [
+   "at",
+   "atq",
+   "atrm"
+  ],
+  "args": "now|tomorrow|next|:",
+  "args_or_cmd": true,
+  "desc": "Scheduled Execution via At",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1204.002",
+  "phase": "Execution",
+  "priority_only": true,
+  "bin_pattern": "\\./|bash|sh|python|perl",
+  "args": "/tmp/|/var/tmp/|/dev/shm/|/var/www/",
+  "args_or_cmd": true,
+  "desc": "Execution from Suspicious Directory",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1072",
+  "phase": "Execution",
+  "priority_only": true,
+  "bins": [
+   "ansible",
+   "chef-client",
+   "puppet",
+   "salt"
+  ],
+  "args": "shell|command|cmd\\.run|exec",
+  "args_or_cmd": true,
+  "desc": "Abuse of Software Deployment Tools",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1053.003",
+  "phase": "Persistence",
+  "priority_only": true,
+  "bins": [
+   "cp",
+   "crontab",
+   "echo",
+   "mv",
+   "nano",
+   "vi"
+  ],
+  "args": "/etc/cron|/var/spool/cron|crontab",
+  "args_or_cmd": true,
+  "desc": "Cron job modification",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1053.006",
+  "phase": "Persistence",
+  "priority_only": true,
+  "bin_pattern": "systemctl start|systemctl enable",
+  "args": "\\.timer",
+  "args_or_cmd": true,
+  "desc": "Systemd Timer creation/modification",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1547.001",
+  "phase": "Persistence",
+  "priority_only": true,
+  "bins": [
+   "echo",
+   "nano",
+   "tee",
+   "vi"
+  ],
+  "bin_pattern": "echo|cat >>|vi|nano|tee",
+  "args": "/etc/rc\\.local|/etc/init\\.d|\\.bashrc|\\.bash_profile|\\.zshrc|/etc/profile|\\.profile",
+  "args_or_cmd": true,
+  "desc": "Shell startup/RC script modification",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1543.002",
+  "phase": "Persistence",
+  "priority_only": true,
+  "bins": [
+   "cp",
+   "echo",
+   "nano",
+   "vi"
+  ],
+  "bin_pattern": "echo|vi|nano|cp|systemctl enable",
+  "args": "/etc/systemd/system/|/lib/systemd/system/|\\.service",
+  "args_or_cmd": true,
+  "desc": "Systemd Service creation",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1136.001",
+  "phase": "Persistence",
+  "priority_only": true,
+  "bins": [
+   "adduser",
+   "useradd",
+   "usermod"
+  ],
+  "args": "-u 0|-o|-g 0|root|sudo|wheel",
+  "args_or_cmd": true,
+  "desc": "Suspicious Local Account Creation",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1547.006",
+  "phase": "Persistence",
+  "priority_only": true,
+  "bins": [
+   "insmod",
+   "lsmod",
+   "modprobe"
+  ],
+  "args": "\\.ko",
+  "args_or_cmd": true,
+  "desc": "Kernel Module Loading (potential rootkit)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1505.003",
+  "phase": "Persistence",
+  "priority_only": true,
+  "bins": [
+   "cp",
+   "curl",
+   "echo",
+   "mv",
+   "wget"
+  ],
+  "bin_pattern": "echo|cat >>|cp|mv|wget|curl",
+  "args": "/var/www/|/usr/share/nginx/|\\.php|\\.jsp|\\.asp",
+  "args_or_cmd": true,
+  "desc": "Web Shell Creation",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1574.006",
+  "phase": "Persistence",
+  "priority_only": true,
+  "bins": [
+   "echo",
+   "nano",
+   "tee",
+   "vi"
+  ],
+  "args": "/etc/ld\\.so\\.preload",
+  "args_or_cmd": true,
+  "desc": "Global Library Hijacking via ld.so.preload",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1548.001",
+  "phase": "Privilege Escalation",
+  "priority_only": true,
+  "bins": [
+   "chmod"
+  ],
+  "args": "u\\+s|g\\+s|4[0-9]{3}|2[0-9]{3}",
+  "args_or_cmd": true,
+  "desc": "Setuid/Setgid bit set",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1548.003",
+  "phase": "Privilege Escalation",
+  "priority_only": true,
+  "bins": [
+   "cp",
+   "echo",
+   "nano",
+   "tee",
+   "vi",
+   "visudo"
+  ],
+  "args": "/etc/sudoers|/etc/sudoers\\.d",
+  "args_or_cmd": true,
+  "desc": "Sudoers file modification",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1548.003-2",
+  "phase": "Privilege Escalation",
+  "priority_only": true,
+  "bins": [
+   "doas",
+   "pkexec",
+   "sudo"
+  ],
+  "args": "-S|-l|su\\s+-",
+  "args_or_cmd": true,
+  "desc": "Suspicious Sudo/Polkit Usage",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1574.006",
+  "phase": "Privilege Escalation",
+  "priority_only": true,
+  "bins": [
+   "env",
+   "export"
+  ],
+  "args": "LD_PRELOAD|LD_LIBRARY_PATH",
+  "args_or_cmd": true,
+  "desc": "Shared Library Injection (LD_PRELOAD)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1068",
+  "phase": "Privilege Escalation",
+  "priority_only": true,
+  "bin_pattern": "gcc|cc|clang|make|g\\+\\+",
+  "args": "-o|Makefile|\\.c|\\.cpp",
+  "args_or_cmd": true,
+  "desc": "Compiling Code on Host (potential exploit build)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1055.008",
+  "phase": "Privilege Escalation",
+  "priority_only": true,
+  "bins": [
+   "gdb",
+   "ptrace",
+   "strace"
+  ],
+  "args": "-p|attach",
+  "args_or_cmd": true,
+  "desc": "Process Injection via Ptrace/GDB",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1611",
+  "phase": "Privilege Escalation",
+  "priority_only": true,
+  "bins": [
+   "capsh",
+   "docker",
+   "mount",
+   "nsenter"
+  ],
+  "args": "/host|/proc/1/ns|docker\\.sock|cgroup",
+  "args_or_cmd": true,
+  "desc": "Container Escape Attempt",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1070.002",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bins": [
+   "rm",
+   "shred",
+   "truncate",
+   "unlink"
+  ],
+  "bin_pattern": "rm|truncate|shred|unlink|echo \"\" >|cat /dev/null >",
+  "args": "/var/log|/var/adm|/var/audit",
+  "args_or_cmd": true,
+  "desc": "Log deletion or clearing",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1070.003",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bin_pattern": "rm|export|unset|set \\+o history|ln -sf /dev/null",
+  "args": "\\.bash_history|\\.zsh_history|HISTFILESIZE=0|unset HISTFILE|history -c",
+  "args_or_cmd": true,
+  "desc": "Clearing or Disabling Shell History",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1070.006",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bins": [
+   "touch"
+  ],
+  "args": "-r|-t|--reference",
+  "args_or_cmd": true,
+  "desc": "Timestomping (tampering with file timestamps)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1562.001",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bins": [
+   "apparmor_parser",
+   "iptables",
+   "service",
+   "setenforce",
+   "systemctl",
+   "ufw"
+  ],
+  "args": "setenforce 0|/etc/selinux/config|aa-teardown|stop auditd|ufw disable|iptables -F",
+  "args_or_cmd": true,
+  "desc": "Disabling Security Tools",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1564.001",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bins": [
+   "cp",
+   "mkdir",
+   "mv",
+   "touch"
+  ],
+  "args": "/\\.[^/]+|/\\.\\s+$|/\\.\\.$",
+  "args_or_cmd": true,
+  "desc": "Creation of Hidden Files/Directories",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1036",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bin_pattern": "cp.* /tmp/|cp.* /dev/shm/|cp.* /var/tmp/|mv",
+  "args": "/bin/sh|/bin/bash|/usr/bin/python",
+  "args_or_cmd": true,
+  "desc": "Masquerading (disguising as a legitimate system tool)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1027.002",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bins": [
+   "upx"
+  ],
+  "args": "-d|-o",
+  "args_or_cmd": true,
+  "desc": "Software Packing/Unpacking (UPX)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1027",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bins": [
+   "decode",
+   "rev"
+  ],
+  "bin_pattern": "base64 -d|openssl enc -d|decode|rev",
+  "args": "base64|openssl|uudecode|xxd",
+  "args_or_cmd": true,
+  "desc": "Data decoding/obfuscation",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1222",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bins": [
+   "chattr"
+  ],
+  "args": "\\+i|-i|\\+a|-a",
+  "args_or_cmd": true,
+  "desc": "File attribute modification (immutable/lock)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1620",
+  "phase": "Defense Evasion",
+  "priority_only": true,
+  "bin_pattern": ".*",
+  "args": "memfd_create",
+  "args_or_cmd": true,
+  "desc": "Fileless execution via memfd",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1611-enhanced",
+  "phase": "Privilege Escalation",
+  "priority_only": true,
+  "bins": [
+   "kubectl",
+   "podman",
+   "runc"
+  ],
+  "bin_pattern": "docker run|kubectl|podman|runc",
+  "args": "--privileged|--cap-add|SYS_ADMIN|sys_ptrace",
+  "args_or_cmd": true,
+  "desc": "Privileged Container Execution",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1611-mount",
+  "phase": "Privilege Escalation",
+  "priority_only": true,
+  "bin_pattern": "cat|grep|find.*-name",
+  "args": "/proc/self/exe|/etc/shadow|/etc/hostname",
+  "args_or_cmd": true,
+  "desc": "Container attempting to access host files",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1003.008",
+  "phase": "Credential Access",
+  "priority_only": true,
+  "bins": [
+   "awk",
+   "cat",
+   "grep",
+   "head",
+   "less",
+   "more",
+   "nano",
+   "sed",
+   "tail",
+   "vi"
+  ],
+  "args": "/etc/shadow|/etc/passwd|/etc/master\\.passwd|/etc/security/opasswd",
+  "args_or_cmd": true,
+  "desc": "Access to System Password Files",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1003.007",
+  "phase": "Credential Access",
+  "priority_only": true,
+  "bins": [
+   "cat",
+   "dd",
+   "gdb",
+   "strings"
+  ],
+  "args": "/proc/\\d+/mem|/proc/\\d+/maps|mimipenguin|linikatz",
+  "args_or_cmd": true,
+  "desc": "Process Memory Dumping for Credentials",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1555.003",
+  "phase": "Credential Access",
+  "priority_only": true,
+  "bins": [
+   "cat",
+   "cp",
+   "grep",
+   "sqlite3"
+  ],
+  "args": "Login Data|Cookies|signons\\.sqlite|logins\\.json",
+  "args_or_cmd": true,
+  "desc": "Browser Password/Cookie Database Access",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1555.005",
+  "phase": "Credential Access",
+  "priority_only": true,
+  "bins": [
+   "cp",
+   "find",
+   "locate",
+   "ls"
+  ],
+  "args": "\\.kdbx|\\.keepass|lastpass",
+  "args_or_cmd": true,
+  "desc": "Password Manager Database Search",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1552.001",
+  "phase": "Credential Access",
+  "priority_only": true,
+  "bins": [
+   "cat",
+   "grep",
+   "head",
+   "less",
+   "more",
+   "tail"
+  ],
+  "args": "\\.aws/credentials|\\.azure/|\\.gcloud/|\\.kube/config|\\.docker/config\\.json",
+  "args_or_cmd": true,
+  "desc": "Cloud/Container Credential File Access",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1552.003",
+  "phase": "Credential Access",
+  "priority_only": true,
+  "bin_pattern": "grep|cat .*history",
+  "args": "password|passwd|pwd|credentials|token|api_key|secret",
+  "args_or_cmd": true,
+  "desc": "Grepping Shell History for Credentials",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1552.004",
+  "phase": "Credential Access",
+  "priority_only": true,
+  "bins": [
+   "cat",
+   "cp",
+   "grep",
+   "mv"
+  ],
+  "args": "id_rsa|id_dsa|id_ed25519|\\.pem|\\.ppk|\\.key",
+  "args_or_cmd": true,
+  "desc": "SSH Private Key Access",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1110",
+  "phase": "Credential Access",
+  "priority_only": true,
+  "bins": [
+   "hashcat",
+   "hydra",
+   "john",
+   "medusa",
+   "ncrack",
+   "patator"
+  ],
+  "args": "-l|-P|-C|-M",
+  "args_or_cmd": true,
+  "desc": "Brute Force or Password Cracking",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1082",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "dmidecode",
+   "free",
+   "hostnamectl",
+   "lsblk",
+   "lscpu",
+   "lshw",
+   "uname",
+   "uptime"
+  ],
+  "args": ".*",
+  "args_or_cmd": true,
+  "desc": "System Information Discovery",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1033",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "id",
+   "last",
+   "users",
+   "w",
+   "who",
+   "whoami"
+  ],
+  "args": ".*",
+  "args_or_cmd": true,
+  "desc": "System Owner/User Discovery",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1087",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "awk",
+   "cat",
+   "cut",
+   "getent",
+   "grep"
+  ],
+  "args": "/etc/passwd|passwd",
+  "args_or_cmd": true,
+  "desc": "Account Discovery",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1069",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "groups"
+  ],
+  "bin_pattern": "groups|getent group|cat /etc/group",
+  "args": "group",
+  "args_or_cmd": true,
+  "desc": "Permission Groups Discovery",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1016",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "ifconfig",
+   "ip",
+   "iptables",
+   "netstat",
+   "nmcli",
+   "route",
+   "ufw"
+  ],
+  "args": "-a|addr|route|rules|status",
+  "args_or_cmd": true,
+  "desc": "System Network Configuration Discovery",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1018",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "arp",
+   "fping",
+   "ping"
+  ],
+  "bin_pattern": "arp|ping|fping|ip neighbor",
+  "args": ".*",
+  "args_or_cmd": true,
+  "desc": "Remote System Discovery",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1046",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "masscan",
+   "nc",
+   "netcat",
+   "nmap",
+   "telnet"
+  ],
+  "args": "-z|-sS|-sT|-p",
+  "args_or_cmd": true,
+  "desc": "Network Service Discovery (port scanning)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1057",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "htop",
+   "pgrep",
+   "pidof",
+   "ps",
+   "top"
+  ],
+  "args": "aux|ef|-e",
+  "args_or_cmd": true,
+  "desc": "Process Discovery",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1083",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "find",
+   "locate",
+   "tree"
+  ],
+  "bin_pattern": "find|locate|ls -R|tree|grep -r",
+  "args": "-name|-iname|-type f|id_rsa|\\.conf|\\.bak",
+  "args_or_cmd": true,
+  "desc": "File and Directory Discovery",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1518",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "apt",
+   "dpkg",
+   "pip",
+   "rpm",
+   "snap",
+   "yum"
+  ],
+  "bin_pattern": "rpm|dpkg|yum|apt|snap|pip|docker images",
+  "args": "-qa|list|installed|--version",
+  "args_or_cmd": true,
+  "desc": "Software Discovery (installed software)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1040",
+  "phase": "Discovery",
+  "priority_only": true,
+  "bins": [
+   "ngrep",
+   "tcpdump",
+   "tshark",
+   "wireshark"
+  ],
+  "args": "-i|any|eth0|wlan0",
+  "args_or_cmd": true,
+  "desc": "Network Sniffing",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1021.004",
+  "phase": "Lateral Movement",
+  "priority_only": true,
+  "bins": [
+   "scp",
+   "sftp",
+   "ssh"
+  ],
+  "args": "-i|ProxyCommand|StrictHostKeyChecking=no|-R|-L|-D",
+  "args_or_cmd": true,
+  "desc": "SSH/SCP Lateral Movement or Tunneling",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1021.002",
+  "phase": "Lateral Movement",
+  "priority_only": true,
+  "bin_pattern": "smbclient|mount\\.cifs|mount -t cifs|rpcclient",
+  "args": "//|\\\\\\\\|-U|-c",
+  "args_or_cmd": true,
+  "desc": "SMB/CIFS Access (Windows share access)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1021.001",
+  "phase": "Lateral Movement",
+  "priority_only": true,
+  "bins": [
+   "rdesktop",
+   "remmina",
+   "vncviewer",
+   "xfreerdp"
+  ],
+  "args": "/v|/u|::",
+  "args_or_cmd": true,
+  "desc": "RDP/VNC Client Usage",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1021.006",
+  "phase": "Lateral Movement",
+  "priority_only": true,
+  "bins": [
+   "evil-winrm",
+   "winrm"
+  ],
+  "args": "-i|-u|-p",
+  "args_or_cmd": true,
+  "desc": "WinRM Usage",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1563.002",
+  "phase": "Lateral Movement",
+  "priority_only": true,
+  "bins": [
+   "ssh"
+  ],
+  "args": "-S|SSH_AUTH_SOCK",
+  "args_or_cmd": true,
+  "desc": "Potential SSH Session Hijacking",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1570",
+  "phase": "Lateral Movement",
+  "priority_only": true,
+  "bins": [
+   "rsync"
+  ],
+  "args": ".*",
+  "args_or_cmd": true,
+  "desc": "Lateral Tool Transfer via Rsync",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1550",
+  "phase": "Lateral Movement",
+  "priority_only": true,
+  "bins": [
+   "kinit",
+   "klist",
+   "kvno"
+  ],
+  "args": "-k|-t|/tmp/krb5cc",
+  "args_or_cmd": true,
+  "desc": "Kerberos Ticket Manipulation",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1560",
+  "phase": "Collection",
+  "priority_only": true,
+  "bins": [
+   "7z",
+   "bzip2",
+   "gzip",
+   "rar",
+   "tar",
+   "zip"
+  ],
+  "args": "-c.*zf|cf|czf|\\.tar|\\.zip|\\.gz|\\.7z|\\.rar",
+  "args_or_cmd": true,
+  "desc": "Archive/Compression of collected data",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1074",
+  "phase": "Collection",
+  "priority_only": true,
+  "bins": [
+   "cp",
+   "mv",
+   "tar",
+   "zip"
+  ],
+  "args": "/tmp/|/var/tmp/|/dev/shm/",
+  "args_or_cmd": true,
+  "desc": "Data Staging in temporary directories",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1115",
+  "phase": "Collection",
+  "priority_only": true,
+  "bins": [
+   "pbcopy",
+   "pbpaste",
+   "xclip",
+   "xsel"
+  ],
+  "args": "-o|-selection clipboard|-i",
+  "args_or_cmd": true,
+  "desc": "Clipboard data collection",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1113",
+  "phase": "Collection",
+  "priority_only": true,
+  "bins": [
+   "gnome-screenshot",
+   "import",
+   "screencapture",
+   "scrot",
+   "spectacle",
+   "xwd"
+  ],
+  "args": "-window root|-quality|\\.png|\\.jpg",
+  "args_or_cmd": true,
+  "desc": "Screen capture activity",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1056.001",
+  "phase": "Collection",
+  "priority_only": true,
+  "bins": [
+   "logkeys",
+   "showkey",
+   "thc-vlogger"
+  ],
+  "args": "/dev/input/event|--start --log",
+  "args_or_cmd": true,
+  "desc": "Keylogging/Input Capture",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1123",
+  "phase": "Collection",
+  "priority_only": true,
+  "bins": [
+   "arecord",
+   "audacity",
+   "ffmpeg",
+   "rec"
+  ],
+  "args": "-d|--duration|-f cd",
+  "args_or_cmd": true,
+  "desc": "Audio capture",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1114",
+  "phase": "Collection",
+  "priority_only": true,
+  "bins": [
+   "cat",
+   "fetchmail",
+   "grep",
+   "head",
+   "less",
+   "tail"
+  ],
+  "args": "/var/mail|/var/spool/mail",
+  "args_or_cmd": true,
+  "desc": "Local Email Collection",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1071",
+  "phase": "Command and Control",
+  "priority_only": true,
+  "bins": [
+   "curl",
+   "nc",
+   "ncat",
+   "netcat",
+   "socat",
+   "telnet",
+   "wget"
+  ],
+  "args": ".*",
+  "args_or_cmd": true,
+  "desc": "Common Download/C2 utilities",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1090",
+  "phase": "Command and Control",
+  "priority_only": true,
+  "bins": [
+   "chisel",
+   "frpc",
+   "frps",
+   "gost",
+   "ngrok",
+   "socat",
+   "websocat"
+  ],
+  "args": "tcp-listen|forward|proxy|tunnel",
+  "args_or_cmd": true,
+  "desc": "Proxy/Tunneling tool usage",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1219",
+  "phase": "Command and Control",
+  "priority_only": true,
+  "bins": [
+   "anydesk",
+   "logmein",
+   "screen",
+   "teamviewer",
+   "tmux",
+   "vncserver"
+  ],
+  "args": ".*",
+  "args_or_cmd": true,
+  "desc": "Remote Access Software/Terminal Multiplexing",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1105",
+  "phase": "Command and Control",
+  "priority_only": true,
+  "bins": [
+   "curl",
+   "wget"
+  ],
+  "args": "-O|--output|-o",
+  "args_or_cmd": true,
+  "desc": "Ingress Tool Transfer",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1048",
+  "phase": "Exfiltration",
+  "priority_only": true,
+  "bins": [
+   "ftp",
+   "lftp",
+   "sftp",
+   "tftp"
+  ],
+  "args": "put|mput|upload|STOR",
+  "args_or_cmd": true,
+  "desc": "Exfiltration via FTP/SFTP",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1567",
+  "phase": "Exfiltration",
+  "priority_only": true,
+  "bins": [
+   "aws",
+   "az",
+   "curl",
+   "gdrive",
+   "gsutil",
+   "mega-cmd",
+   "rclone"
+  ],
+  "args": "copy|sync|upload|--upload-file|-T",
+  "args_or_cmd": true,
+  "desc": "Exfiltration to Cloud Storage/Web Service",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1020",
+  "phase": "Exfiltration",
+  "priority_only": true,
+  "bins": [
+   "bash",
+   "ksh",
+   "sh",
+   "zsh"
+  ],
+  "args": "/dev/tcp/|/dev/udp/",
+  "args_or_cmd": true,
+  "desc": "Exfiltration via network redirection (direct socket transfer)",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1052",
+  "phase": "Exfiltration",
+  "priority_only": true,
+  "bins": [
+   "cp",
+   "dd",
+   "mount"
+  ],
+  "args": "/dev/sd[b-z]|/media/|/mnt/usb",
+  "args_or_cmd": true,
+  "desc": "Exfiltration to Physical Medium",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1485",
+  "phase": "Impact",
+  "priority_only": true,
+  "bins": [
+   "dd",
+   "rm",
+   "shred",
+   "srm",
+   "wipe"
+  ],
+  "args": "-rf|--no-preserve-root|if=/dev/zero|if=/dev/urandom",
+  "args_or_cmd": true,
+  "desc": "Data destruction attempt",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1486",
+  "phase": "Impact",
+  "priority_only": true,
+  "bins": [
+   "7z",
+   "bcrypt",
+   "ccrypt",
+   "gpg",
+   "openssl",
+   "zip"
+  ],
+  "args": "--encrypt|-c|--passphrase",
+  "args_or_cmd": true,
+  "desc": "File Encryption/Ransomware Behavior",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1496",
+  "phase": "Impact",
+  "priority_only": true,
+  "bins": [
+   "cgminer",
+   "cpuminer",
+   "ethminer",
+   "minerd",
+   "xmrig"
+  ],
+  "args": "stratum\\+tcp|pool|user|nicehash|minergate",
+  "args_or_cmd": true,
+  "desc": "Cryptomining Activity",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1489",
+  "phase": "Impact",
+  "priority_only": true,
+  "bins": [
+   "killall",
+   "pkill",
+   "rc-service",
+   "service",
+   "systemctl"
+  ],
+  "args": "stop|disable|kill",
+  "args_or_cmd": true,
+  "desc": "Stopping System Services",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1529",
+  "phase": "Impact",
+  "priority_only": true,
+  "bins": [
+   "halt",
+   "init",
+   "poweroff",
+   "reboot",
+   "shutdown"
+  ],
+  "args": "-h|-r|now|0|6",
+  "args_or_cmd": true,
+  "desc": "System Shutdown/Reboot",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1561.002",
+  "phase": "Impact",
+  "priority_only": true,
+  "bins": [
+   "cat",
+   "cp",
+   "dd"
+  ],
+  "args": "if=/dev/zero|if=/dev/urandom|of=/dev/sd|of=/dev/vd",
+  "args_or_cmd": true,
+  "desc": "Disk Wiping Activity",
+  "source": "keXDR built-in"
+ },
+ {
+  "id": "T1491",
+  "phase": "Impact",
+  "priority_only": true,
+  "bins": [
+   "cat",
+   "cp",
+   "echo",
+   "mv"
+  ],
+  "args": ">|/var/www/html|index\\.html|/etc/motd",
+  "args_or_cmd": true,
+  "desc": "Website/System Defacement",
+  "source": "keXDR built-in"
+ }
+]

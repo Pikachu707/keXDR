@@ -262,7 +262,9 @@ async def triage_one(session, llm, tools_oa, cand, args, sys_prompt, user_tpl):
     cid = cand["community_id"]
     words = {"routine": "nothing: no rule mark and no score above its threshold; every "
                         "community is reviewed",
-             "still_open": "still active; this is the community as it stands now"}
+             "still_open": "still active; this is the community as it stands now",
+             "rule_mark": "a rule mark (a rule alert was raised)",
+             "rule_hint": "a priority-only rule hint (no alert of its own)"}
     reasons = ", ".join(words.get(r, r) for r in (cand.get("reasons") or [])) or words["routine"]
     user = user_tpl.format(community_id=cid, reasons=reasons,
                            scores=json.dumps(cand.get("scores") or {}))
