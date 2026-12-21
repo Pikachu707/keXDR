@@ -5,3 +5,4 @@ kexdr_run/
 *.db-*
 verdicts*.jsonl*
 deploy/
+docs/

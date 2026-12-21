@@ -29,6 +29,7 @@ benign verdict never removes a rule alert unless you turn suppression on.
 | `triage_prompts/` | System and user prompts and the tool schemas offered to the model. |
 | `config/` | Formats of the rule set and the JIT allowlist (`*.example.*`). Put your own files here. |
 | `assets/` | Two pinned JavaScript libraries used by the graph file the orchestrator writes. |
+| `docs/TETHER-15_Dataset_Description_and_Ground_Truth.pdf` | Description and ground truth of TETHER-15, a dataset of 15 real-world Linux intrusions recorded with this collector. |
 
 ## Requirements
 
@@ -283,6 +284,14 @@ import sqlite3; c = sqlite3.connect('/data/hippocampus.db', timeout=60)
 ids = [r[0] for r in c.execute(\"select distinct community_id from verdicts where action='no_verdict_human_review'\")]
 c.executemany('update candidates set triaged=0 where cid=?', [(i,) for i in ids]); c.commit(); print('requeued', len(ids))"
 ```
+
+## Dataset
+
+`docs/TETHER-15_Dataset_Description_and_Ground_Truth.pdf` describes TETHER-15: 15
+SOC-adjudicated Linux intrusions replayed in an isolated cyber range and recorded with
+the keXDR collector, in the same hourly JSON format that `data/logs/` holds. It covers the
+campaigns, the replay environment, the record format, and 304 ground-truth labels.
+Attacker addresses and domains are defanged in the document (`1.2.3[.]4`).
 
 ## Self-test
 
