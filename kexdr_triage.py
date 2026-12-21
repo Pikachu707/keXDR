@@ -66,8 +66,8 @@ CONTEXT_RETRIES = 2           # a community rejected as too long is retried this
 
 def fitted_b_max(args):
     """The excerpt must fit the model's context together with the prompts and the
-    generated tokens, or the server truncates it silently.  B_max (200,000 B in the
-    paper, for 128k-token models) is lowered to fit --context-tokens; never raised."""
+    generated tokens, or the server truncates it silently.  B_max (200,000 B by
+    default, sized for 128k-token models) is lowered to fit --context-tokens; never raised."""
     if not args.context_tokens:
         return None
     try:

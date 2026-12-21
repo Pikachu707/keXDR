@@ -111,7 +111,7 @@ cmd_check() {
   if kver_ge 5 8; then ok "kernel >= 5.8"; else fail "kernel < 5.8: unsupported"; hard=1; fi
   if kver_ge 5 11; then ok "kernel >= 5.11: socket storage usable from fentry/fexit"
   else warn "kernel < 5.11: socket binding cannot load, the probe will run syscall-only"; fi
-  if kver_ge 6 9; then warn "kernel $(uname -r) is newer than the evaluated range (5.8-6.8)"; fi
+  if kver_ge 6 9; then warn "kernel $(uname -r) is newer than the tested range (5.8-6.8)"; fi
 
   if [ -r /sys/kernel/btf/vmlinux ]; then ok "BTF present (/sys/kernel/btf/vmlinux)"
   else warn "no BTF: socket binding unavailable, the probe will run syscall-only"; fi
@@ -361,7 +361,7 @@ cmd_selftest() {
   SELFTEST_TMP="$(mktemp -d)"
   local t="$SELFTEST_TMP" rc=0
   trap 'rm -rf "${SELFTEST_TMP:-/nonexistent}"' EXIT
-  info "offline end-to-end test (synthetic A5/A6 replay) in $t"
+  info "offline end-to-end test (synthetic dropper-chain replay) in $t"
   KEXDR_SRC="$HERE" KEXDR_T="$t" "$PY" -I - <<'PYEOF' || rc=1
 import json, os, sys, random, importlib.util, traceback
 SRC, T = os.environ["KEXDR_SRC"], os.environ["KEXDR_T"]
@@ -490,11 +490,11 @@ try:
               len(filed2) == len(oo2.communities) >= 2
               and any(c["reasons"] == ["routine"] for c in filed2),
               f"{len(filed2)} filed of {len(oo2.communities)}")
-        # the paper's gate: only candidates are filed
+        # candidates only: only flagged communities are filed
         K.REVIEW_ALL, K.REVIEW_MAX_OPEN_S = False, 0
         try:
             oo3 = K.Orchestrator("10.0.0.5", f"{T}/open3.db"); oo3.process(f"{T}/open/*/*.json", final=True)
-            check("KEXDR_REVIEW_ALL=0 files candidates only (the paper's gate)",
+            check("KEXDR_REVIEW_ALL=0 files candidates only",
                   [("memory" in c["reasons"], "routine" in c["reasons"])
                    for c in oo3.mem.list_candidates()] == [(True, False)],
                   str(oo3.mem.list_candidates()))
@@ -564,7 +564,7 @@ try:
           not any(n.startswith("p_7_4242") for n in ok_.graph.nodes))
     check("setuid to the uid already held is not a privilege change; 33->0 is",
           "T1548" not in tags(702) and "T1548" in tags(703))
-    # Sec. 6: zero-weight entities are not selected even when the community fits
+    # zero-weight entities are not selected even when the community fits
     kept, _, _ = K.ContextBudgeter().select(
         [{"id": "p", "group": "proc", "label": "a", "extra": {}},
          {"id": "f", "group": "file", "label": "x", "extra": {"path": "/tmp/x"}}], [])
@@ -629,9 +629,9 @@ try:
           [round(t or 0) for t in _ts] == [1768435200] * 6, str(_ts))
     check("a community of zero-weight members only still gets a non-empty excerpt",
           {it["id"] for it in kept_fo} == {"f_a", "f_b"})
-    check("KEXDR_PACK_CONTEXT=0 keeps the paper's selection (zero-weight never packed)",
+    check("KEXDR_PACK_CONTEXT=0 packs weighted nodes only (zero-weight never packed)",
           [k["id"] for k in kept] == ["p"])
-    # Sec. 5: shared memory is a memory-object key; Tombstones are filed under reads too
+    # shared memory is a memory-object key; Tombstones are filed under reads too
     w(f"{T}/shm/d/a.json", [
         sc("OPEN", 900, 1, "w", T_(15,9,0), filename="/dev/shm/stage", open_flags=0o101, write_intent=True),
         sc("EXIT", 900, 1, "w", T_(15,9,1)),
@@ -646,7 +646,7 @@ try:
     osh.mem.cursor.execute("SELECT proc_key FROM tomb_keys WHERE key=?", ("FILE:/tmp/drop.bin|CG:7",))
     check("a Tombstone is filed under artifacts the process only read",
           "p_7_901" in {r[0] for r in osh.mem.cursor.fetchall()})
-    # Sec. 4.3: accept() is recorded by its hook; a degraded inbound packet of that
+    # accept() is recorded by its hook; a degraded inbound packet of that
     # connection inherits the owner by five-tuple
     acc = dict(sc("ACCEPT", 950, 1, "nginx", T_(18,8,0), src_ip="203.0.113.9", src_port=51000,
                   dst_ip="10.0.0.5", dst_port=443))

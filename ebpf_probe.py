@@ -6,7 +6,7 @@
 # Collects host and network events from one in-kernel observation point and writes them
 # as JSON lines to a rotating log, for the orchestrator to build a provenance graph from.
 #
-# WHAT IT COLLECTS  (paper, Section 4.1)
+# WHAT IT COLLECTS
 #   Execution and privilege : sys_enter_execve, sys_enter_setuid, sys_enter_ptrace
 #                             (request code and target PID), plus fork/exit for the
 #                             Lineage Ledger and Tombstones
@@ -23,7 +23,7 @@
 #   moment of the hook; after a re-parent it holds the new value, and the true
 #   ancestor must come from the orchestrator's Lineage Ledger.
 #
-# HOW A PACKET IS ATTRIBUTED TO A PROCESS  (Section 4.2)
+# HOW A PACKET IS ATTRIBUTED TO A PROCESS
 #   The owner is written onto the socket when the socket is created, in
 #   bpf_sk_storage attached to the struct sock, at connect() or accept():
 #
@@ -41,7 +41,7 @@
 #   carry attribution="degraded".  A socket handed on by fork, dup2 or SCM_RIGHTS keeps
 #   its creator as owner.
 #
-# PAYLOAD HANDLING  (Section 4.3)
+# PAYLOAD HANDLING
 #   A bounded prefix of each socket's payload is copied, at most 1024 bytes PER
 #   DIRECTION, reassembled from the first 4 in-order segments in that direction, and
 #   used to identify the logical destination (HTTP Host, TLS SNI, DNS query name).
@@ -233,7 +233,7 @@ struct csec_t {
 /* compile-time check that the word-sized copy above is exact */
 typedef char kexdr_csec_wordsize_check[(sizeof(struct csec_t) % 8 == 0) ? 1 : -1];
 
-/* One reassembly window per direction (Section 4.3): up to 1024 B, taken from the
+/* One reassembly window per direction: up to 1024 B, taken from the
    first MAX_SEGS in-order segments sent in that direction.  The two directions carry
    independent TCP sequence spaces, so they cannot share a buffer or a next_seq. */
 struct dir_win_t {
@@ -282,7 +282,7 @@ struct setuid_data_t { u32 target_uid; };
 struct mmap_data_t   { u64 addr; u64 len; u32 prot; u32 flags; u8 wx_now; u8 wx_promoted; u8 reserved; u8 pad; };
 struct life_data_t   { u64 child_pid; u64 exit_code; };
 /* accept(): both ends of the new connection, so a flow the network stream missed is
-   still recorded with its owner (Sec. 4.3, Deployment). */
+   still recorded with its owner. */
 struct accept_data_t { u32 daddr; u32 saddr; u16 dport; u16 lport; u16 family; u16 _r;
                        u8 daddr6[16]; u8 saddr6[16]; };
 
@@ -366,7 +366,7 @@ BPF_HASH(mmap_pending, u64, struct mmap_pend_t, 10240);
 /* Per-artifact coalescing. key = pid ^ hash(path) */
 BPF_TABLE("lru_hash", u64, u64, artifact_seen, 65536);
 
-/* No JIT map in kernel: the allowlist is keyed by binary hash and path (Section 4.1),
+/* No JIT map in kernel: the allowlist is keyed by binary hash and path,
    and a process name is attacker-chosen.  Userspace applies it to every W+X record. */
 
 /* ========================================================================= */
@@ -1188,7 +1188,7 @@ static __always_inline int project_skb(struct __sk_buff *skb, u32 nhoff, u8 egre
         l3_payload = tot - ihl;
         l4_off = nhoff + ihl;
         event->ip_ver = 4;
-        /* IP fragments fall back to L4 (Section 4.3): a first fragment still has its
+        /* IP fragments fall back to L4: a first fragment still has its
            ports, a later one has none; neither yields an L7 window. */
         if (frag & 0x3FFF) {
             event->ip_frag = 1;
@@ -1680,7 +1680,7 @@ EXACT_FLOW_TTL_S = 10.0
 _binhash_cache = OrderedDict()
 BINHASH_CACHE_MAX = 8192
 
-# Heartbeat (Section 3.2): an adversary with CAP_BPF can detach the programs; keXDR
+# Heartbeat: an adversary with CAP_BPF can detach the programs; keXDR
 # notices through heartbeat loss.  Each heartbeat runs a short canary process and checks
 # that its execve reached the log through the kernel hook, so a detached probe shows up
 # as a missing canary rather than as a quiet host.
@@ -1763,7 +1763,7 @@ def remember_cwd(pid, ppid=None):
 
 
 def normalise_path(path, dfd, pid):
-    """Artifact keys use the normalised absolute path (Section 5).
+    """Artifact keys use the normalised absolute path.
 
     A relative path is resolved against the process's cwd (dfd == AT_FDCWD) or the
     directory behind dfd, read from /proc while the process is still alive.  If that is
@@ -2922,7 +2922,7 @@ def main():
     text = build_bpf(my_pid, coalesce_ns)
 
     # Socket binding needs the fentry/fexit programs, and those need BTF.  If they do
-    # not load, keXDR runs syscall-only (Section 4.3): it cannot bind sockets, so it
+    # not load, keXDR runs syscall-only: it cannot bind sockets, so it
     # attaches no network program at all rather than report unbound flows.
     b = None
     kappa_mode = False

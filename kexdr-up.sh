@@ -83,7 +83,7 @@ case "$(realpath "$KEXDR_DATA_DIR")" in
 esac
 chmod 700 "$KEXDR_DATA_DIR"   # logs hold the host users' command lines
 
-# package-owned paths of the HOST (common keys, Sec. 5); the containers cannot read the
+# package-owned paths of the HOST (common keys); the containers cannot read the
 # host's package database themselves
 pkg="$KEXDR_DATA_DIR/package_paths.txt"
 if command -v dpkg-query >/dev/null; then

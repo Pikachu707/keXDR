@@ -134,7 +134,7 @@
   },
   {
     "name": "get_pipeline_stats",
-    "description": "[read-only] Attribution quality, recall and the deployed parameters.",
+    "description": "[read-only] Attribution quality, recall and the parameters in use.",
     "input_schema": {
       "properties": {},
       "title": "get_pipeline_statsArguments",

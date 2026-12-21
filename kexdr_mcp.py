@@ -6,15 +6,15 @@
 # Reads the JSON event log written by ebpf_probe.py, builds each endpoint's provenance
 # graph, restores exited processes through Hippocampus, splits the active graph into
 # communities, and exposes closed candidate communities to an LLM over a read-only MCP
-# interface.  Section numbers below refer to the paper.
+# interface.
 #
 # PIPELINE
-#   1. Graph (Sec. 3.1, 5)  The graph is built one event at a time.  A direct flow's
+#   1. Graph                The graph is built one event at a time.  A direct flow's
 #                           record already carries its owner, so the process--flow edge
 #                           needs no join; a record without one is tagged degraded.
 #                           Entities idle for longer than the 24 h pruning window leave
 #                           the active graph.
-#   2. Hippocampus (Sec. 5) Two SQLite stores: the Lineage Ledger (observed parent--child
+#   2. Hippocampus          Two SQLite stores: the Lineage Ledger (observed parent--child
 #                           relations) and Tombstones (exited or pruned processes, filed
 #                           under the artifacts they touched).  For every event, the
 #                           acting process and the keys of the artifact it touches look
@@ -22,33 +22,36 @@
 #                           Ledger relation is restored as an observed Spawn(R) edge;
 #                           otherwise the Tombstone returns as a Ghost joined by a
 #                           TimeJump edge tagged inferred.
-#   3. Rule marks (Sec. 6)  AttckMapper marks a process when the basename of its binary
+#   3. Rule marks           AttckMapper marks a process when the basename of its binary
 #                           is on a rule's list and its normalised arguments match the
 #                           rule's pattern.  Kernel signals (injection, ptrace attach,
 #                           privilege change) add marks without text matching.
-#   4. Communities (Sec. 6) Leiden every 5 min.  A community closes when it gains no
+#                           Priority-only rules leave hints: they raise a community's
+#                           triage priority, not an alert.
+#   4. Communities          Leiden every 5 min.  A community closes when it gains no
 #                           edge for 30 min.  A community is a candidate if it has a
-#                           rule mark or if its largest Ghost, memory or network score
+#                           rule mark or hint, or if its largest Ghost, memory or network score
 #                           exceeds its threshold.  With KEXDR_REVIEW_ALL=1 (default)
 #                           every closed community is triaged, candidate or not; a
 #                           community still active after KEXDR_REVIEW_MAX_OPEN_S (6 h)
-#                           is triaged as it stands.  Set both to 0 for Sec. 6 exactly.
-#   5. Packing (Sec. 6)     Each candidate is packed into B_max bytes by node weight
+#                           is triaged as it stands.  Set both to 0 to triage
+#                           candidates only.
+#   5. Packing              Each candidate is packed into B_max bytes by node weight
 #                           (greedy to 4*B_max, exact DP over 70%, a 30% reserve for
 #                           weight >= w_ghost) and typed as JSON.
-#   6. Triage (Sec. 6)      The model returns a verdict.  Escalation can only add an
+#   6. Triage               The model returns a verdict.  Escalation can only add an
 #                           alert; suppression, the only path that removes one, is off by
 #                           default.  A report that cites an entity absent from the
 #                           excerpt, or breaks the schema, goes to human review.
 #
-# FLOWS (Sec. 4)
+# FLOWS
 #   exact        the owner was read from the socket (kappa = <netns, socket cookie>)
 #   approximate  a gateway-mediated flow, linked through a Gateway node to the most
 #                recent process whose destination name and port match; BOTH edges of
 #                that link are tagged approximate
 #   degraded     no socket to read: five-tuple fallback
 #
-# TRUST BOUNDARY (Sec. 6)
+# TRUST BOUNDARY
 #   Every string field is treated as attacker-controlled and is emitted as an escaped,
 #   length-capped leaf under an "untrusted" subtree.  The tools the model sees offer
 #   traversal and lookup only; nothing the model calls changes the graph, the alert
@@ -128,16 +131,16 @@ def _env_int(name, default, lo=None, hi=None):
 
 
 # ============================================================================
-# 0. Deployed parameters (Table 1).  Each is overridable by environment variable, so
+# 0. Parameters.  Each is overridable by environment variable, so
 #    a re-tune shows up in the run log rather than in a diff.
 # ============================================================================
 
-# --- Hippocampus (Sec. 5) ---
+# --- Hippocampus ---
 DELTA_MAX_DAYS = _env_float("KEXDR_DELTA_MAX_DAYS", 7, 0)       # recall horizon
 PRUNE_WINDOW_H = _env_float("KEXDR_PRUNE_WINDOW_H", 24, 0.01)      # active-graph pruning window
 COMMON_KEY_PROCS_PER_DAY = _env_int("KEXDR_COMMON_KEY_PROCS", 20, 1)
 # Confidence gating keeps a TimeJump only when a single admissible Tombstone matches.
-# It was evaluated (RQ2) but is not part of the deployed configuration.
+# Off by default.
 CONFIDENCE_GATING = os.environ.get("KEXDR_CONFIDENCE_GATING", "0") == "1"
 
 # --- candidate thresholds on the largest per-node score, each in [0, 1] ---
@@ -145,12 +148,12 @@ THETA_GHOST = _env_float("KEXDR_THETA_GHOST", 0.5)
 THETA_MEM = _env_float("KEXDR_THETA_MEM", 0.7)
 THETA_NET = _env_float("KEXDR_THETA_NET", 0.6)
 
-# --- communities (Sec. 6) ---
+# --- communities ---
 CLUSTER_INTERVAL_S = _env_float("KEXDR_CLUSTER_INTERVAL_S", 300, 1)   # Leiden every 5 min
 CLOSE_AFTER_S = _env_float("KEXDR_CLOSE_AFTER_S", 1800, 0)            # closes after 30 min
 
-# --- review coverage (beyond Sec. 6; set REVIEW_ALL=0 and REVIEW_MAX_OPEN_S=0 for the
-#     paper's candidate gate exactly) ---
+# --- review coverage (set REVIEW_ALL=0 and REVIEW_MAX_OPEN_S=0 to review
+#     candidates only) ---
 # REVIEW_ALL: every closed community is filed for model review, single-node ones
 #   included, not only the candidates; the candidate predicate still decides the
 #   reasons the model is told and nothing else.
@@ -172,7 +175,8 @@ QUANT = _env_int("KEXDR_QUANT", 256, 1)        # DP budget step, bytes
 W_RULE, W_GHOST, W_NET, W_PROC = 1000, 800, 500, 50
 assert W_RULE > W_GHOST > W_NET > W_PROC, "ordering constraint"
 OMEGA_CRIT = W_GHOST          # the reserve admits rule-marked entities and Ghosts only
-# Context beyond the paper's selection (both on by default; set to 0 for Sec. 6 exactly):
+# Context beyond the weighted selection (both on by default; set to 0 to pack weighted
+# nodes only):
 # - PACK_CONTEXT: budget left after the weighted selection holds the unselected nodes
 #   next to selected ones (the file a dropper wrote, the gateway on a flow), so their
 #   edges reach the model.  The weighted selection and the reserve are unchanged.
@@ -202,7 +206,7 @@ def alerting_marks(ev):
     """The marks that raise a rule alert: all but those of priority-only rules."""
     return [m for m in ev or [] if isinstance(m, dict) and not m.get('priority_only')]
 
-# --- common keys (Sec. 5): never used for recall ---
+# --- common keys: never used for recall ---
 # Pseudo-filesystems hold no artifacts.  Package-owned paths come from the package
 # database (KEXDR_PACKAGE_PATHS), not from a directory prefix: a file an attacker CREATES
 # under /usr/bin is not package-owned, and a prefix rule would hide it from recall.
@@ -211,9 +215,9 @@ PACKAGE_PATH_PREFIXES = tuple(p for p in os.environ.get(
 PACKAGE_PATHS_FILE = os.environ.get("KEXDR_PACKAGE_PATHS", "")   # e.g. dpkg -L / rpm -ql dump
 EXTRA_RESOLVERS = {x for x in os.environ.get("KEXDR_RESOLVERS", "").split(',') if x}
 
-# Degraded fallback (Sec. 4.2): a record without a socket is matched to an exactly bound
+# Degraded fallback: a record without a socket is matched to an exactly bound
 # flow with the same five-tuple seen within TUPLE_FRESH_S, else to a connect() to the
-# same destination within FIVE_TUPLE_DELTA_S (the join window of the baseline in RQ1).
+# same destination within FIVE_TUPLE_DELTA_S.
 TUPLE_FRESH_S = _env_float("KEXDR_TUPLE_FRESH_S", 120, 0)
 FIVE_TUPLE_DELTA_S = _env_float("KEXDR_FIVE_TUPLE_DELTA_S", 2, 0)
 
@@ -233,7 +237,7 @@ FORK_LINK_S = _env_float("KEXDR_FORK_LINK_S", 600, 0)
 ATTR_EXACT = "exact"
 ATTR_APPROX = "approximate"
 ATTR_DEGRADED = "degraded"
-# Synthetic-edge tags: reported separately from observed edges (Sec. 3.1).
+# Synthetic-edge tags: reported separately from observed edges.
 EDGE_OBSERVED = "observed"
 EDGE_INFERRED = "inferred"
 
@@ -737,7 +741,7 @@ function show(n) {
 """
 
 # ============================================================================
-# 2. Hippocampus (Sec. 5): Lineage Ledger and Tombstone store
+# 2. Hippocampus: Lineage Ledger and Tombstone store
 # ============================================================================
 class Hippocampus:
     """Two stores, kept apart because they carry different epistemic weight.
@@ -790,7 +794,7 @@ class Hippocampus:
         # read-only file, hence common.  Persistent, so a restart does not forget that
         # /tmp/dropbear was written.
         c.execute('''CREATE TABLE IF NOT EXISTS written_keys (key TEXT PRIMARY KEY, ts REAL)''')
-        # Closed candidate communities, as they were when they closed (Sec. 6): the model
+        # Closed candidate communities, as they were when they closed: the model
         # triages these, and they outlive the active graph's pruning.
         c.execute('''CREATE TABLE IF NOT EXISTS candidates (
             cid TEXT PRIMARY KEY, closed_ts REAL, day TEXT, masses TEXT, reasons TEXT,
@@ -855,7 +859,7 @@ class Hippocampus:
 
     def lineage_distance(self, a, b, a_start=0, b_start=0, max_depth=16):
         """+k if the Ledger makes a the k-th ancestor of b, -k if b is a's, 0 if neither.
-        A lineage relation is ancestry, not only a direct parent (Sec. 5)."""
+        A lineage relation is ancestry, not only a direct parent."""
         for (x, x_start, y), sign in (((b, b_start, a), 1), ((a, a_start, b), -1)):
             cur, st, seen = x, x_start, set()
             for k in range(1, max_depth + 1):
@@ -1076,7 +1080,7 @@ class Hippocampus:
 
 
 # ============================================================================
-# 3. Graph builder (Sec. 3.1, 4, 5)
+# 3. Graph builder
 # ============================================================================
 def file_key(path, cg):
     return f"FILE:{path}|CG:{cg}"
@@ -1095,7 +1099,7 @@ SHM_DIR = '/dev/shm/'
 
 def artifact_key(path, cg):
     """A POSIX shared-memory object lives at /dev/shm/<name>; its key is the object's
-    name, like a memfd (Sec. 5), not a file path under the package-owned /dev."""
+    name, like a memfd, not a file path under the package-owned /dev."""
     if path.startswith(SHM_DIR):
         return mem_key(path[len(SHM_DIR):], cg)
     if path.startswith('/memfd:'):
@@ -1335,7 +1339,7 @@ class ProvenanceGraph:
         if key.startswith('FILE:unresolved:'):
             return          # a relative path the probe could not resolve names no artifact
         # The Tombstone LISTS what the process created, modified or executed and the
-        # flows it opened, and is FILED under every key it touched, reads included (Sec. 5).
+        # flows it opened, and is FILED under every key it touched, reads included.
         # One entry per key and operation: a daemon rewriting one file all day keeps one.
         if op in ('created', 'modified', 'executed', 'flow'):
             arts = self.proc_artifacts.setdefault(proc_id, {})
@@ -1638,7 +1642,7 @@ class ProvenanceGraph:
                           dict({'path': fname, 'cg': str(cg)}, **({'shm': True} if shm else {})),
                           ts=ts)
             # An open with write intent (O_WRONLY, O_RDWR, O_TRUNC) counts as a
-            # modification (Sec. 4.1).
+            # modification.
             self.add_edge(proc_id, fid, "write" if write else "read",
                           extra={'attribution': ATTR_EXACT}, ts=ts)
             key = artifact_key(fname, cg)
@@ -1761,7 +1765,7 @@ class ProvenanceGraph:
         self.add_node(rid, f"{key}:{port}", 'net', self.C_REAL, 'diamond', 'solid',
                       {'ip': ip, 'port': str(port), 'logical_dst': logical_dst or '',
                        'l7_status': l7_status or '',
-                       # Sec. 4.3: QUIC/ECH are unresolved; a field split past the window
+                       # QUIC/ECH are unresolved; a field split past the window
                        # or an IP fragment falls back to L4 and is tagged degraded
                        'destination': {'resolved': 'named', 'unresolved': 'unresolved',
                                        'l4_fallback': 'degraded'}.get(l7_status or '', ''),
@@ -1770,7 +1774,7 @@ class ProvenanceGraph:
         return rid
 
     def _recent_requester(self, logical_dst, port):
-        """The most recent process whose destination name and port match (Sec. 4.3).
+        """The most recent process whose destination name and port match.
         Only processes still in the active graph qualify."""
         want = (logical_dst or '').lower().rstrip('.')
         for name, p, proc, _ in reversed(self.l7_requests):
@@ -1905,7 +1909,7 @@ class ProvenanceGraph:
             return
         proto = ev.get('subtype') or self._get_proto(ev.get('proto_id', 6), dport)
 
-        # ---------- gateway-mediated (Sec. 4.3) ----------
+        # ---------- gateway-mediated ----------
         if self._is_indirect(dip, logical_dst, peer_known=bool(peer),
                              kind=ev.get('l7_kind'), dport=dport):
             gw_id = self._id_gw(dip)
@@ -2062,7 +2066,7 @@ class ProvenanceGraph:
 
 
 # ============================================================================
-# 4. Rule marks (Sec. 6)
+# 4. Rule marks
 # ============================================================================
 def normalise_args(argv):
     """Normalised arguments: quotes stripped by shlex, whitespace collapsed, and each
@@ -2078,7 +2082,7 @@ def normalise_args(argv):
 
 class AttckMapper:
     """Rule engine.  A rule fires on a process when the basename of its binary is on the
-    rule's list AND its normalised arguments match the rule's pattern (Sec. 6).
+    rule's list AND its normalised arguments match the rule's pattern.
 
     All rules come from one file, config/rules.json (or KEXDR_RULES): a JSON list of
     {"id": technique, "bins": [basenames], "args": regex, "desc": text}, with optional
@@ -2212,10 +2216,11 @@ class AttckMapper:
 
 
 # ============================================================================
-# 5. Node scores and packing (Sec. 6)
+# 5. Node scores and packing
 # ============================================================================
 # The candidate predicate compares the LARGEST Ghost, memory-signal and network-risk
-# score of any node in a community, each in [0, 1], with the thresholds of Table 1.
+# score of any node in a community, each in [0, 1], with the thresholds THETA_GHOST,
+# THETA_MEM and THETA_NET.
 # The three score functions below are the only place these scores are defined; if the
 # deployment used different definitions, change them here and nowhere else.
 PRIVATE_PREFIXES = ('10.', '127.', '192.168.', '169.254.', 'fd', 'fe80', '::1') + \
@@ -2276,7 +2281,7 @@ def edge_record(e):
 
 
 class ContextBudgeter:
-    """Packs one community into B_max bytes of typed JSON (Sec. 6).
+    """Packs one community into B_max bytes of typed JSON.
 
     Selection, not ordering: a node left out is evidence the model never sees, which is
     why the reserve exists and is disjoint."""
@@ -2399,7 +2404,7 @@ class ContextBudgeter:
                           'w': self.omega(n), 'cells': max(1, -(-size // self.quant))})
         # Zero-weight entities (files, memory objects, gateways without a rule mark) are
         # never selected, even when the community would fit: the objective is the total
-        # weight of the selected nodes (Sec. 6).  A zero-weight file between two selected
+        # weight of the selected nodes.  A zero-weight file between two selected
         # processes is dropped with its edges, the cost of weighting nodes, not paths.
         # Nodes outside the community (boundary context) never compete with members:
         # they are packed only in step 4, from the budget the members left.
@@ -2469,7 +2474,7 @@ class ContextBudgeter:
                 if not added:
                     break
         # An edge survives only if both endpoints were selected.  The excerpt is at most
-        # B_max bytes of JSON with its edges and envelope (Sec. 6), and the edges are not
+        # B_max bytes of JSON with its edges and envelope, and the edges are not
         # in the node sizes above: a dense excerpt is trimmed until it fits, boundary
         # context first, then the selected nodes of least weight per byte; rule-marked
         # entities and Ghosts go last.
@@ -2606,8 +2611,8 @@ class Orchestrator:
         self.mem.commit()
 
     def _ingest_timed(self, evs):
-        """Communities are formed every CLUSTER_INTERVAL_S of EVENT time (Sec. 6), so a
-        replay closes and files communities as the deployment did, before pruning takes
+        """Communities are formed every CLUSTER_INTERVAL_S of EVENT time, so a replay
+        closes and files communities as a live run does, before pruning takes
         them away.  Live, the same boundaries fall every five minutes of wall time."""
         n, chunk = 0, []
         for ev in evs:
@@ -3062,7 +3067,7 @@ class Orchestrator:
         carried.  With still-open filing on, a community that stays active is filed every
         few hours and again when it closes; the same marked entities would raise a rule
         alert each time.  Marks are kept per oldest process, while it is in the graph.
-        With still-open filing off (the paper's setting) every filing alerts."""
+        With still-open filing off every filing alerts."""
         if REVIEW_MAX_OPEN_S <= 0:
             return True
         procs = [m for m in members if g_nodes[m].get('group') == 'proc'] or list(members)
@@ -3123,7 +3128,7 @@ class Orchestrator:
         }
 
     def collector_health(self, interval_s=HEARTBEAT_INTERVAL_S):
-        """Detached programs show as heartbeat loss (Sec. 3.2): a canary that never
+        """Detached programs show as heartbeat loss: a canary that never
         reached the exec hook, or no heartbeat for three intervals while live."""
         hb = self.graph.heartbeats
         missed = sum(1 for _, _, a in hb if a is False)
@@ -3364,7 +3369,7 @@ service = None   # set in main()
 
 
 # ============================================================================
-# 7. MCP tools (Sec. 6).  Traversal and lookup only: nothing here changes the graph,
+# 7. MCP tools.  Traversal and lookup only: nothing here changes the graph,
 #    the alert store, or the retention settings.  submit_verdict hands a verdict to the
 #    orchestrator, which applies the one-way rule above.
 # ============================================================================
@@ -3515,7 +3520,7 @@ def get_alerts() -> str:
 
 @_tool
 def get_pipeline_stats() -> str:
-    """[read-only] Attribution quality, recall and the deployed parameters."""
+    """[read-only] Attribution quality, recall and the parameters in use."""
     hb = service.graph.heartbeats
     synth = {EDGE_OBSERVED: 0, EDGE_INFERRED: 0}
     for e in service.graph.edge_map.values():
@@ -3524,7 +3529,7 @@ def get_pipeline_stats() -> str:
             synth[t] = synth.get(t, 0) + 1
     return json.dumps({
         'attribution': service.graph.stats, 'recall': service.recall_stats,
-        # synthetic edges are reported apart from observed ones (Sec. 3.1)
+        # synthetic edges are reported apart from observed ones
         'synthetic_edges': synth,
         'communities': len(service.communities),
         'closed_candidates_awaiting_verdict': service.mem.count_awaiting(),
