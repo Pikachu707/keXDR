@@ -297,7 +297,8 @@ function ago(sec){ if(sec==null) return ''; sec=Math.max(0,Math.round(sec)); if(
 function span(sec){ sec=Math.abs(sec); const d=Math.floor(sec/86400), h=Math.floor(sec%86400/3600), m=Math.round(sec%3600/60);
   if(d) return d+' d '+(h?h+' h ':'')+'later'; if(h) return h+' h '+(m?m+' min ':'')+'later'; return m+' min later'; }
 function trunc(s,n){ s=String(s||''); return s.length>n ? s.slice(0,n-1)+'…' : s; }
-function base(p){ p=String(p||''); const i=p.lastIndexOf('/'); return i>=0&&i<p.length-1 ? p.slice(i+1) : p; }
+function base(p){ p=String(p||''); if(/^\[[^\]]*\]$/.test(p)) return p;   // [kworker/0:1]: a thread name, not a path
+  const i=p.lastIndexOf('/'); return i>=0&&i<p.length-1 ? p.slice(i+1) : p; }
 
 // theme: the viewer's choice, kept in this browser only
 (function(){ let t=null; try{ t=localStorage.getItem('kexdr-theme'); }catch(e){}
@@ -812,12 +813,26 @@ setInterval(()=>{ if(VIEW==='graph') refreshGraph(); },20000);
 
 
 def _title(nodes):
-    """A one-line name for a case: the command of its most telling process."""
+    """A one-line name for a case: the command of its most telling process.  A rule
+    that matched the command line says more than a setuid signal, which every
+    container start raises; then a hint, then a process recalled from memory."""
     def cmd(n):
         x = n.get("extra") or {}
         return x.get("cmd") or x.get("path") or str(n.get("label", "")).split("\n")[0]
+
+    def is_proc(n):
+        return n.get("group") == "proc" or (n.get("group") == "ghost"
+                                            and (n.get("extra") or {}).get("cmd"))
+
+    def text_marks(n):
+        return [m for m in _alerting(n.get("extra") or {})
+                if "kernel signal" not in str(m.get("reason", ""))
+                and "setuid" not in str(m.get("reason", ""))]
     own = [n for n in nodes if not (n.get("extra") or {}).get("outside_community")]
-    for test in (lambda n: n.get("group") == "proc" and (n.get("extra") or {}).get("attck_evidence"),
+    for test in (lambda n: is_proc(n) and text_marks(n),
+                 lambda n: is_proc(n) and _hints(n.get("extra") or {}),
+                 lambda n: n.get("group") == "ghost" and (n.get("extra") or {}).get("cmd"),
+                 lambda n: is_proc(n) and _alerting(n.get("extra") or {}),
                  lambda n: n.get("group") == "ghost",
                  lambda n: n.get("group") == "proc",
                  lambda n: True):
@@ -855,7 +870,9 @@ def _sig(n):
     name = x.get("cmd") or x.get("path") or x.get("logical_dst") or x.get("ip") or \
         str(n.get("label", "")).split("\n")[0]
     if g in ("proc", "ghost") and x.get("cmd"):
-        name = os.path.basename(str(x["cmd"]).split(" ")[0])
+        name = str(x["cmd"]).split(" ")[0]
+        if not (name.startswith("[") and name.endswith("]")):    # [kworker/0:1] is a name
+            name = os.path.basename(name)
     elif g == "proc":
         name = "<no command line>"     # a parent seen only as a PID: one kind, not hundreds
     marks = tuple(sorted(m.get("tag", "") for m in x.get("attck_evidence") or []
@@ -1265,7 +1282,7 @@ class State:
             d = json.loads(snap) if snap else {}
             nodes, edges = d.get("nodes", []), d.get("edges", [])
             times = _node_times(nodes, edges, closed)
-            nodes, edges, hidden = _trim(nodes, edges)
+            title = _title(nodes)
             v = con.execute("SELECT verdict, confidence, grounded, action, payload, ts FROM verdicts "
                             "WHERE community_id=? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
             verdict = None
@@ -1278,9 +1295,12 @@ class State:
                            "action": v[3], "ts": v[5], "summary": p.get("summary_markdown"),
                            "cited": p.get("cited_entities") or [],
                            "reason": p.get("reason")}
+            # the entities the model cited are always drawn, so its report can point at them
+            nodes, edges, hidden = _trim(nodes, edges,
+                                         keep=set((verdict or {}).get("cited") or []))
             alerts = [{"reason": a, "status": s_, "ts": t} for a, s_, t in con.execute(
                 "SELECT reason, status, ts FROM alerts WHERE cid=? ORDER BY id", (cid,))]
-            return {"id": cid, "closed_ts": closed, "title": _title(nodes),
+            return {"id": cid, "closed_ts": closed, "title": title,
                     "scores": json.loads(masses) if masses else {},
                     "reasons": json.loads(reasons) if reasons else [],
                     "triaged": bool(triaged), "verdict": verdict, "alerts": alerts,
