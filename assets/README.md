@@ -6,8 +6,11 @@ them.
 
 | File | Library | Version | License | SHA-256 |
 |---|---|---|---|---|
-| `vis-network.min.js` | vis-network (`dist/` build) | 9.1.2 | Apache-2.0 or MIT, used under MIT (`LICENSE-vis-network`) | `6e30a2350474cdf92a0932c6d55b8adcb91929066817ed3eec7b87907a4612f3` |
+| `vis-network.min.js` | vis-network (`dist/` build) | 9.1.2 | Apache-2.0 or MIT, used under MIT (`LICENSE-vis-network`) | `6cb6cb793e79e60cdcb8cade58ec01dda51e6e27ccfe0de1ad2e9b5b703b843b` |
 | `marked.min.js` | marked | 4.3.0 | MIT (`LICENSE-marked`) | `c68075672d976e4777390560baa112194855bd4404b13647da4855aae1f9360c` |
 
-Both files are unmodified copies of the files of the same name in the npm packages
-`vis-network@9.1.2` and `marked@4.3.0`.
+`marked.min.js` is an unmodified copy of the file of the same name in the npm package
+`marked@4.3.0`. `vis-network.min.js` is the file of the same name in `vis-network@9.1.2`
+with two changes: its Chinese user-interface locale (`cn`) is removed, so the library
+falls back to English, and the one U+3000 character in its whitespace tables is written
+as the escape `\u3000`, which is the same character to JavaScript.

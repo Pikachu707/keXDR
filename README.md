@@ -108,7 +108,7 @@ cd deploy
 Your private keys never leave your laptop. The server gets its own key, which the GPU
 machine accepts only for forwarding to `127.0.0.1:LLM_PORT`. If the GPU machine
 restarts, run `./deploy_all.sh` again: vLLM and its `authorized_keys` entry are not kept
-across a pod restart. `deploy/README.md` has the same steps in Chinese.
+across a pod restart. `deploy/README.md` has more detail on this setup.
 
 ## Option C: without Docker
 

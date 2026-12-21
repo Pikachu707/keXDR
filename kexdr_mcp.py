@@ -3776,7 +3776,7 @@ class Orchestrator:
     # SHA-256: a report is written without network access, and a file that was swapped
     # or cut short is never inlined into it.
     ASSETS = {
-        "vis-network.min.js": "6e30a2350474cdf92a0932c6d55b8adcb91929066817ed3eec7b87907a4612f3",
+        "vis-network.min.js": "6cb6cb793e79e60cdcb8cade58ec01dda51e6e27ccfe0de1ad2e9b5b703b843b",
         "marked.min.js": "c68075672d976e4777390560baa112194855bd4404b13647da4855aae1f9360c",
     }
 
