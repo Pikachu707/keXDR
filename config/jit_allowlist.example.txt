@@ -1,0 +1,5 @@
+# FORMAT EXAMPLE.  One binary per line: its SHA-256 and its absolute path.  A W+X
+# mapping by a listed binary raises no injection signal; a binary that only shares a
+# name or a path with a listed one is not exempt.  Compute the hash with sha256sum.
+# sha256:<64 hex digits> /usr/lib/jvm/java-17-openjdk-amd64/bin/java
+# sha256:<64 hex digits> /usr/bin/node

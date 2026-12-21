@@ -1,0 +1,10 @@
+# runtime data and secrets: never commit
+.env
+data/
+kexdr_run/
+deploy/deploy.conf
+*.db
+*.db-*
+verdicts*.jsonl*
+__pycache__/
+.ruff_cache/

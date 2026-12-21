@@ -6,45 +6,61 @@
 # Collects host and network events from one in-kernel observation point and writes them
 # as JSON lines to a rotating log, for the orchestrator to build a provenance graph from.
 #
-# WHAT IT COLLECTS
-#   Execution and lifecycle : execve, fork, exit
-#   Filesystem              : openat, unlinkat
-#   Privilege               : setuid
-#   Memory                  : mmap and mprotect, but only where a mapping is both
-#                             writable and executable, plus deferred W->X promotions
-#   Injection               : ptrace, memfd_create
-#   Network                 : every packet, with the process that owns the socket
+# WHAT IT COLLECTS  (paper, Section 4.1)
+#   Execution and privilege : sys_enter_execve, sys_enter_setuid, sys_enter_ptrace
+#                             (request code and target PID), plus fork/exit for the
+#                             Lineage Ledger and Tombstones
+#   Files                   : openat, openat2, renameat2, linkat, unlinkat.  An open
+#                             with write intent (O_WRONLY, O_RDWR, O_TRUNC) counts as a
+#                             modification; a rename or link also files the artifact
+#                             under its new path.
+#   Memory                  : mmap requesting PROT_WRITE|PROT_EXEC, mprotect promoting a
+#                             previously writable range, memfd_create
+#   Network                 : every packet, with the process that owns its socket
 #
-# HOW A PACKET IS ATTRIBUTED TO A PROCESS
-#   When a socket is opened, the security context of the opening process is written
-#   into bpf_sk_storage attached to the struct sock:
+#   Every event carries the acting process's context: timestamp, PID, PPID, UID,
+#   cgroup ID (CGID), process start time, and binary hash.  PPID is the parent at the
+#   moment of the hook; after a re-parent it holds the new value, and the true
+#   ancestor must come from the orchestrator's Lineage Ledger.
 #
-#       active open      fentry on tcp_v4_connect / tcp_v6_connect
-#       passive open     fexit  on inet_csk_accept
-#       connected UDP    fentry on udp_sendmsg
+# HOW A PACKET IS ATTRIBUTED TO A PROCESS  (Section 4.2)
+#   The owner is written onto the socket when the socket is created, in
+#   bpf_sk_storage attached to the struct sock, at connect() or accept():
 #
-#   A CGROUP_SKB program then reads skb->sk on every packet and recovers that context,
-#   so attribution is a lookup on the kernel object rather than a match on addresses.
-#   Such records carry attribution="exact" and a key of <netns, socket cookie>.
+#       outgoing TCP     fentry on tcp_v4_connect / tcp_v6_connect
+#       incoming TCP     fexit  on inet_csk_accept
+#       connected UDP    fentry on udp_sendmsg / udpv6_sendmsg (connected sockets only)
 #
-#   Packets with no owning socket -- forwarded traffic, unconnected datagrams, packets
-#   that reach the backlog before accept() returns -- carry attribution="degraded" and
-#   no owner.  They are never guessed at.
+#   A CGROUP_SKB program then follows skb->sk on every packet and reads the stored
+#   context through kappa = <netns, socket cookie>, so attribution is a lookup on the
+#   kernel object rather than a match on addresses within a time window.  Such
+#   records carry attribution="exact".
 #
-# PAYLOAD HANDLING
-#   Up to 1024 bytes of application-layer data are copied per socket, accumulated over
-#   at most 4 in-sequence segments in one direction, and used to identify the logical
-#   destination (HTTP Host, TLS SNI, DNS question).  Data-transfer syscalls are not
-#   instrumented: the collector records which artifact a process touched, never the
-#   bytes it moved.
+#   Packets with no socket to read -- unconnected datagrams, packets without skb->sk,
+#   packets that arrive before accept() returns -- fall back to a five-tuple lookup and
+#   carry attribution="degraded".  A socket handed on by fork, dup2 or SCM_RIGHTS keeps
+#   its creator as owner.
+#
+# PAYLOAD HANDLING  (Section 4.3)
+#   A bounded prefix of each socket's payload is copied, at most 1024 bytes PER
+#   DIRECTION, reassembled from the first 4 in-order segments in that direction, and
+#   used to identify the logical destination (HTTP Host, TLS SNI, DNS query name).
+#   IP fragments, IPv6 packets whose extension headers cannot be walked, and fields
+#   beyond the window fall back to L4.  Data-transfer syscalls are not instrumented.
 #
 # REQUIREMENTS
-#   Linux 5.8-6.8 with BTF and cgroup v2, BCC, and root.
-#   Whatever cannot be attached is reported at startup and the affected records degrade
-#   explicitly; the collector never reports an attribution it did not establish.
+#   Linux 5.8-6.8 with BTF and cgroup v2, BCC, and root.  Without BTF the fentry/fexit
+#   programs cannot load, and keXDR runs syscall-only: it cannot bind sockets, so no
+#   network programs are attached.
+#
+# JIT ALLOWLIST
+#   Binaries that legitimately create W+X memory (JVM, V8, .NET, LuaJIT, ...) are
+#   listed in a file keyed by binary hash AND path (--jit-allowlist).  An allowlisted
+#   process does not raise the injection signal; a payload that merely names itself
+#   after a JIT runtime has its own hash and is not exempt.
 #
 # USAGE
-#   sudo python3 ebpf_probe.py -o ./audit_logs
+#   sudo python3 ebpf_probe.py -o ./audit_logs --jit-allowlist jit_allowlist.txt
 #   Logs land in <output>/YYYY-MM-DD/audit_HH.json
 
 import argparse
@@ -136,6 +152,15 @@ bpf_text_template = r"""
 #define PROT_WRITE 0x2
 #define PROT_EXEC 0x4
 #endif
+#ifndef O_WRONLY
+#define O_WRONLY 00000001
+#define O_RDWR   00000002
+#define O_TRUNC  00001000
+#endif
+#define WRITE_INTENT_MASK (O_WRONLY | O_RDWR | O_TRUNC)
+#ifndef AT_FDCWD
+#define AT_FDCWD -100
+#endif
 #ifndef IPPROTO_ICMPV6
 #define IPPROTO_ICMPV6 58
 #endif
@@ -145,9 +170,14 @@ bpf_text_template = r"""
 #define COALESCE_TTL_NS COALESCE_TTL_GOES_HERE
 
 #define TASK_COMM_LEN 16
-#define DATA_BUF_LEN_MAX 256
-#define MAX_ARGS 6
+/* 384 B of event data: an exec path up to 127 B and a file path up to 375 B.  A path cut
+   short names a different artifact key than the open that wrote it, and recall then
+   cannot join the two. */
+#define DATA_BUF_LEN_MAX 384
+#define EXEC_PATH_LEN 128
+#define MAX_ARGS 8
 #define ARG_LEN 32
+#define REN_NAME_LEN 188
 
 /* the projection is *bounded*, not zero-copy.  1024 B spans the request
    line, a TLS ClientHello and a DNS question, and caps how much of a conversation
@@ -169,6 +199,9 @@ bpf_text_template = r"""
 #define EV_BIND 11   /* announces socket-key -> owner binding */
 #define EV_FORK 12
 #define EV_EXIT 13   /* closes a Process Tombstone */
+#define EV_RENAME 14 /* renameat2: artifact also filed under its new path */
+#define EV_LINK 15   /* linkat: artifact also filed under its new path */
+#define EV_ACCEPT 16 /* accept(): the incoming flow and its owner, recorded by the hook */
 
 /* ---------------- attribution tags ---------------- */
 #define A_EXACT 1
@@ -191,6 +224,7 @@ struct csec_t {
     u64 bin_dev;        /* H(bin) part 1: superblock device */
     u64 bin_ino;        /* H(bin) part 2: inode number */
     u64 bin_gen;        /* H(bin) part 3: i_generation, defeats inode reuse */
+    u64 start_ns;       /* task start_boottime: process start time, defeats PID reuse */
     char comm[TASK_COMM_LEN];
 };
 
@@ -199,27 +233,32 @@ struct csec_t {
 /* compile-time check that the word-sized copy above is exact */
 typedef char kexdr_csec_wordsize_check[(sizeof(struct csec_t) % 8 == 0) ? 1 : -1];
 
-struct sk_ctx_t {
-    struct csec_t sec;
-    u64 cookie;         /* kappa part 2, latched lazily on the first packet */
-    u32 l7_len;         /* bytes accumulated in the reassembly window */
+/* One reassembly window per direction (Section 4.3): up to 1024 B, taken from the
+   first MAX_SEGS in-order segments sent in that direction.  The two directions carry
+   independent TCP sequence spaces, so they cannot share a buffer or a next_seq. */
+struct dir_win_t {
+    u32 l7_len;         /* bytes accumulated in this direction's window */
     u32 next_seq;       /* expected TCP seq: enforces in-sequence assembly */
     u16 seg_count;
     u8  window_closed;
+    u8  emitted_l7;
+    u8  cut;            /* a segment did not fit: the window holds a prefix only */
+};
+
+struct sk_ctx_t {
+    struct csec_t sec;
+    u64 cookie;         /* kappa part 2, latched lazily on the first packet */
+    u64 last_report_ns; /* per-socket coalescing of flow records */
+    struct dir_win_t win[2];   /* [0] ingress, [1] egress */
     u8  bind_emitted;
     u8  l7_proto;
     u8  passive;        /* 1 if bound at accept(), 0 if bound at connect() */
-    u8  emitted_l7;
-    u8  l7_dir;         /* direction the window belongs to: 1 egress, 0 ingress */
-    u8  l7_dir_set;     /* latched on the first payload-bearing packet */
-    u8  pad;
-    u64 last_report_ns; /* per-socket coalescing of flow records */
-    /* L7_CHUNK bytes of slack past MAX_L7.  Nothing ever reports more than l7_len
-       bytes; the tail exists purely so that (off & (MAX_L7-1)) + L7_CHUNK stays inside
-       the map value for every possible masked offset, which is what lets the verifier
-       accept the append below without depending on branch refinement surviving a
-       spill/reload. */
-    u8  l7_buf[MAX_L7 + L7_CHUNK];
+    u8  pad[5];
+    /* L7_CHUNK bytes of slack past MAX_L7 in each direction.  Nothing ever reports more
+       than that direction's l7_len; the tail exists so that (off & (MAX_L7-1)) + L7_CHUNK
+       stays inside the map value for every masked offset, which lets the verifier
+       accept the append without relying on branch refinement surviving a spill. */
+    u8  l7_buf[2][MAX_L7 + L7_CHUNK];
 };
 
 #ifdef KEXDR_KAPPA
@@ -227,14 +266,25 @@ BPF_SK_STORAGE(sk_ctx_map, struct sk_ctx_t);
 #endif
 
 /* ---------------- syscall event ---------------- */
-struct exec_data_t   { char filename[64]; char args[MAX_ARGS][ARG_LEN]; };
+struct exec_data_t   { char filename[EXEC_PATH_LEN]; char args[MAX_ARGS][ARG_LEN]; };
 struct connect_data_t{ u32 daddr; u16 dport; u16 family; u8 daddr6[16];
                        u64 cookie; char _pad[DATA_BUF_LEN_MAX - 34]; };
-struct open_data_t   { char filename[DATA_BUF_LEN_MAX]; };
+struct open_data_t   { char filename[DATA_BUF_LEN_MAX]; };   /* memfd name, ptrace args */
+/* File opens carry the open flags, so write intent (O_WRONLY, O_RDWR, O_TRUNC) can be
+   told from a read, and the directory fd, so userspace can normalise a relative path. */
+struct file_data_t   { u32 flags; s32 dfd; char filename[DATA_BUF_LEN_MAX - 8]; };
+/* renameat2 / linkat: both paths, so the artifact is also filed under its new path. */
+struct rename_data_t { s32 olddfd; s32 newdfd; char oldname[REN_NAME_LEN]; char newname[REN_NAME_LEN]; };
 struct unlink_data_t { char filename[DATA_BUF_LEN_MAX]; };
 struct setuid_data_t { u32 target_uid; };
-struct mmap_data_t   { u64 addr; u64 len; u32 prot; u32 flags; u8 wx_now; u8 wx_promoted; u8 jit_baseline; u8 pad; };
+/* `reserved` was a comm-keyed JIT flag.  The allowlist is keyed by binary hash and path,
+   which the kernel cannot compute, so the decision is made in userspace. */
+struct mmap_data_t   { u64 addr; u64 len; u32 prot; u32 flags; u8 wx_now; u8 wx_promoted; u8 reserved; u8 pad; };
 struct life_data_t   { u64 child_pid; u64 exit_code; };
+/* accept(): both ends of the new connection, so a flow the network stream missed is
+   still recorded with its owner (Sec. 4.3, Deployment). */
+struct accept_data_t { u32 daddr; u32 saddr; u16 dport; u16 lport; u16 family; u16 _r;
+                       u8 daddr6[16]; u8 saddr6[16]; };
 
 struct __attribute__((packed)) syscall_event_t {
     struct csec_t sec;
@@ -244,12 +294,18 @@ struct __attribute__((packed)) syscall_event_t {
         struct exec_data_t exec;
         struct connect_data_t connect;
         struct open_data_t open;
+        struct file_data_t file;
+        struct rename_data_t rename;
         struct unlink_data_t unlink;
         struct setuid_data_t setuid;
         struct mmap_data_t mmap_evt;
         struct life_data_t life;
+        struct accept_data_t acc;
     } data;
 };
+
+/* userspace parses the payload with DATA_LEN = DATA_BUF_LEN_MAX: keep them equal */
+typedef char kexdr_data_len_check[(sizeof(((struct syscall_event_t *)0)->data) == DATA_BUF_LEN_MAX) ? 1 : -1];
 
 /* ---------------- network event ---------------- */
 struct __attribute__((packed)) network_event_t {
@@ -273,6 +329,7 @@ struct __attribute__((packed)) network_event_t {
     u8  truncated;          /* window filled or segment budget exhausted */
     u8  passive;
     u8  l7_dir;             /* direction the shipped payload was captured in */
+    u8  ip_frag;            /* 1: IP fragment, no L7 (falls back to L4) */
     u8  raw_payload[MAX_L7];
 };
 
@@ -309,10 +366,8 @@ BPF_HASH(mmap_pending, u64, struct mmap_pend_t, 10240);
 /* Per-artifact coalescing. key = pid ^ hash(path) */
 BPF_TABLE("lru_hash", u64, u64, artifact_seen, 65536);
 
-/* Runtimes whose W+X mappings are ordinary behaviour, populated by the loader.
-   The key must be a struct: BCC rejects a bare array type here. */
-struct comm_key_t { char comm[TASK_COMM_LEN]; };
-BPF_HASH(jit_baseline, struct comm_key_t, u8, 64);
+/* No JIT map in kernel: the allowlist is keyed by binary hash and path (Section 4.1),
+   and a process name is attacker-chosen.  Userspace applies it to every W+X record. */
 
 /* ========================================================================= */
 /* helpers */
@@ -399,6 +454,7 @@ static __always_inline void fill_csec(struct csec_t *sec)
         sec->ppid = (u64)ptgid;
     }
     sec->netns = task_netns(task);
+    bpf_probe_read_kernel(&sec->start_ns, sizeof(sec->start_ns), &task->start_boottime);
     fill_binary_identity(task, sec);
     bpf_get_current_comm(&sec->comm, sizeof(sec->comm));
 }
@@ -415,7 +471,7 @@ static __always_inline void fill_csec(struct csec_t *sec)
     for (int __i = 0; __i < (int)(nbytes); __i++) __q[__i] = 0;          \
 } while (0)
 
-/* Same reasoning for the security-context copies: 80 B sits close to clang's inline threshold
+/* Same reasoning for the security-context copies: 88 B sits close to clang's inline threshold
    for memcpy, and a libcall there would fail the same way.  Both endpoints are at
    offset 0 of an 8-aligned map value, so the word-sized copy is aligned. */
 #define KEXDR_BCOPY_CSEC(dst, src) do { \
@@ -487,28 +543,103 @@ static __always_inline int artifact_is_new(u64 pid, u64 h)
 /* execution provenance and privilege transitions */
 /* ========================================================================= */
 
-int trace_exec_syscall(struct tracepoint__syscalls__sys_enter_execve *ctx)
+/* Shared by openat and openat2.  Repeated reads of one artifact by one process are
+   coalesced; a write-intent open is coalesced separately, so a read never hides the
+   later write that turns the file into an artifact worth recalling. */
+static __always_inline void emit_file_open(void *ctx, int dfd, const char __user *fname, u64 flags)
+{
+    struct syscall_event_t *event = new_event(EV_OPEN);
+    if (!event) return;
+    event->data.file.flags = (u32)flags;
+    event->data.file.dfd = dfd;
+    bpf_probe_read_user_str(&event->data.file.filename, sizeof(event->data.file.filename), fname);
+
+    u64 h = str_hash(event->data.file.filename, DATA_BUF_LEN_MAX - 8);
+    if (flags & WRITE_INTENT_MASK) h ^= 0x9e3779b97f4a7c15ULL;
+    if (!artifact_is_new(event->sec.pid, h)) return;
+    syscall_events.perf_submit(ctx, event, sizeof(*event));
+}
+
+/* execve is recorded when it SUCCEEDS.  The entry hook keeps the path and argv; the
+   exit hook emits the record only if the call returned 0.  A shell or execvp() tries
+   every PATH entry in turn, and each failed attempt would otherwise appear as an exec of
+   a binary that does not exist.  The exit hook also runs in the new image, so the
+   record's binary hash and comm are those of the program that now runs. */
+BPF_TABLE("lru_hash", u32, struct exec_data_t, exec_pending, 10240);
+
+#define KEXDR_BCOPY_EXEC(dst, src) do { \
+    u64 *__d = (u64 *)(void *)(dst); \
+    const u64 *__s = (const u64 *)(const void *)(src); \
+    _Pragma("unroll")                                                    \
+    for (int __i = 0; __i < (int)(sizeof(struct exec_data_t) / 8); __i++) \
+        __d[__i] = __s[__i];                                             \
+} while (0)
+
+static __always_inline int exec_enter(const char __user *filename,
+                                      const char __user *const __user *argp)
 {
     if (is_self()) return 0;
-
-    struct syscall_event_t *event = new_event(EV_EXEC);
-    if (!event) return 0;
-
-    bpf_probe_read_user_str(&event->data.exec.filename,
-                            sizeof(event->data.exec.filename), (void *)ctx->filename);
-
-    const char __user *const __user *argp = ctx->argv;
+    /* the per-CPU event buffer serves as scratch: exec_data_t is too big for the stack */
+    struct syscall_event_t *scratch = new_event_raw(EV_EXEC);
+    if (!scratch) return 0;
+    bpf_probe_read_user_str(&scratch->data.exec.filename,
+                            sizeof(scratch->data.exec.filename), filename);
     const char __user *arg = NULL;
     #pragma unroll
     for (int i = 0; i < MAX_ARGS; i++) {
         if (bpf_probe_read_user(&arg, sizeof(arg), &argp[i]) != 0) break;
         if (!arg) break;
-        bpf_probe_read_user_str(event->data.exec.args[i], ARG_LEN, arg);
-        event->arg_count++;
+        bpf_probe_read_user_str(scratch->data.exec.args[i], ARG_LEN, arg);
     }
+    u32 tgid = bpf_get_current_pid_tgid() >> 32;
+    exec_pending.update(&tgid, &scratch->data.exec);
+    return 0;
+}
+
+static __always_inline int exec_exit(void *ctx, long ret)
+{
+    u32 tgid = bpf_get_current_pid_tgid() >> 32;
+    struct exec_data_t *x = exec_pending.lookup(&tgid);
+    if (!x) return 0;
+    if (ret != 0) {                      /* failed: no exec happened */
+        exec_pending.delete(&tgid);
+        return 0;
+    }
+    struct syscall_event_t *event = new_event(EV_EXEC);
+    if (!event) {
+        exec_pending.delete(&tgid);
+        return 0;
+    }
+    KEXDR_BCOPY_EXEC(&event->data.exec, x);
+    exec_pending.delete(&tgid);
+    #pragma unroll
+    for (int i = 0; i < MAX_ARGS; i++)
+        if (event->data.exec.args[i][0]) event->arg_count = i + 1;
     /* reserved ring: execve is never dropped under overload */
     prio_events.perf_submit(ctx, event, sizeof(*event));
     return 0;
+}
+
+int trace_exec_syscall(struct tracepoint__syscalls__sys_enter_execve *ctx)
+{
+    return exec_enter((const char __user *)ctx->filename, ctx->argv);
+}
+
+int trace_exec_exit(struct tracepoint__syscalls__sys_exit_execve *ctx)
+{
+    return exec_exit(ctx, ctx->ret);
+}
+
+/* execveat runs fexecve(), the usual way to run a memfd payload (AT_EMPTY_PATH with an
+   empty path); userspace then names the image from /proc/<pid>/exe. */
+int trace_execveat_syscall(struct tracepoint__syscalls__sys_enter_execveat *ctx)
+{
+    return exec_enter((const char __user *)ctx->filename, ctx->argv);
+}
+
+int trace_execveat_exit(struct tracepoint__syscalls__sys_exit_execveat *ctx)
+{
+    return exec_exit(ctx, ctx->ret);
 }
 
 int trace_fork(struct tracepoint__sched__sched_process_fork *ctx)
@@ -555,18 +686,47 @@ int trace_openat_syscall(struct tracepoint__syscalls__sys_enter_openat *ctx)
         return 0;
     }
     if (is_self()) return 0;
+    emit_file_open(ctx, (int)ctx->dfd, (const char __user *)ctx->filename, (u64)ctx->flags);
+    return 0;
+}
 
-    struct syscall_event_t *event = new_event(EV_OPEN);
+/* openat2 carries its flags in a user-space struct open_how. */
+int trace_openat2_syscall(struct tracepoint__syscalls__sys_enter_openat2 *ctx)
+{
+    if (is_self()) return 0;
+    u64 flags = 0;
+    bpf_probe_read_user(&flags, sizeof(flags), (void *)ctx->how);   /* open_how.flags */
+    emit_file_open(ctx, (int)ctx->dfd, (const char __user *)ctx->filename, flags);
+    return 0;
+}
+
+/* renameat2 and linkat file the artifact under its new path as well.  Never coalesced:
+   both are rare, and each one moves an artifact key. */
+static __always_inline int emit_rename(void *ctx, u32 type, int olddfd, const char __user *oldname,
+                                       int newdfd, const char __user *newname)
+{
+    struct syscall_event_t *event = new_event(type);
     if (!event) return 0;
-    bpf_probe_read_user_str(&event->data.open.filename,
-                            sizeof(event->data.open.filename),
-                            (const char __user *)ctx->filename);
-
-    u64 h = str_hash(event->data.open.filename, DATA_BUF_LEN_MAX);
-    if (!artifact_is_new(event->sec.pid, h)) return 0;
-
+    event->data.rename.olddfd = olddfd;
+    event->data.rename.newdfd = newdfd;
+    bpf_probe_read_user_str(&event->data.rename.oldname, sizeof(event->data.rename.oldname), oldname);
+    bpf_probe_read_user_str(&event->data.rename.newname, sizeof(event->data.rename.newname), newname);
     syscall_events.perf_submit(ctx, event, sizeof(*event));
     return 0;
+}
+
+int trace_renameat2_syscall(struct tracepoint__syscalls__sys_enter_renameat2 *ctx)
+{
+    if (is_self()) return 0;
+    return emit_rename(ctx, EV_RENAME, (int)ctx->olddfd, (const char __user *)ctx->oldname,
+                       (int)ctx->newdfd, (const char __user *)ctx->newname);
+}
+
+int trace_linkat_syscall(struct tracepoint__syscalls__sys_enter_linkat *ctx)
+{
+    if (is_self()) return 0;
+    return emit_rename(ctx, EV_LINK, (int)ctx->olddfd, (const char __user *)ctx->oldname,
+                       (int)ctx->newdfd, (const char __user *)ctx->newname);
 }
 
 /* connect() is kept as a *syscall* record because it states intent (the logical
@@ -638,6 +798,7 @@ int trace_mmap_exit(struct tracepoint__syscalls__sys_exit_mmap *ctx)
     u64 addr = (u64)ctx->ret;
     u32 prot = p->prot;
     u64 len = p->len;
+    u32 mflags = p->flags;     /* copied before the delete: p must not be used after it */
     mmap_pending.delete(&id);
 
     if (addr == 0 || addr > 0xfffffffffffff000ULL)
@@ -670,15 +831,8 @@ int trace_mmap_exit(struct tracepoint__syscalls__sys_exit_mmap *ctx)
     event->data.mmap_evt.addr = addr;
     event->data.mmap_evt.len = len;
     event->data.mmap_evt.prot = prot;
-    event->data.mmap_evt.flags = p->flags;
+    event->data.mmap_evt.flags = mflags;
     event->data.mmap_evt.wx_now = 1;
-
-    /* JIT gating: a baselined runtime mapping W+X is expected behaviour.
-       We annotate rather than drop, so the orchestrator keeps the option of scoring it. */
-    struct comm_key_t ck = {};
-    bpf_get_current_comm(&ck.comm, sizeof(ck.comm));
-    u8 *jit = jit_baseline.lookup(&ck);
-    event->data.mmap_evt.jit_baseline = jit ? 1 : 0;
 
     prio_events.perf_submit(ctx, event, sizeof(*event));
     return 0;
@@ -725,11 +879,6 @@ int trace_mprotect_syscall(struct tracepoint__syscalls__sys_enter_mprotect *ctx)
     event->data.mmap_evt.wx_now = (prot & PROT_WRITE) ? 1 : 0;
     event->data.mmap_evt.wx_promoted = promoted;
 
-    struct comm_key_t ck = {};
-    bpf_get_current_comm(&ck.comm, sizeof(ck.comm));
-    u8 *jit = jit_baseline.lookup(&ck);
-    event->data.mmap_evt.jit_baseline = jit ? 1 : 0;
-
     prio_events.perf_submit(ctx, event, sizeof(*event));
     return 0;
 }
@@ -765,8 +914,10 @@ int trace_unlinkat_syscall(struct tracepoint__syscalls__sys_enter_unlinkat *ctx)
     if (is_self()) return 0;
     struct syscall_event_t *event = new_event(EV_DELETE);
     if (!event) return 0;
-    bpf_probe_read_user_str(&event->data.unlink.filename,
-                            sizeof(event->data.unlink.filename),
+    event->data.file.flags = (u32)ctx->flag;
+    event->data.file.dfd = (int)ctx->dfd;
+    bpf_probe_read_user_str(&event->data.file.filename,
+                            sizeof(event->data.file.filename),
                             (const char __user *)ctx->pathname);
     /* anti-forensics indicator: never coalesced */
     syscall_events.perf_submit(ctx, event, sizeof(*event));
@@ -789,7 +940,8 @@ int trace_setuid_syscall(struct tracepoint__syscalls__sys_enter_setuid *ctx)
 
 static __always_inline void stamp_socket(struct sk_ctx_t *v, u8 passive)
 {
-    /* Everything ahead of l7_buf, which is bounded by v->l7_len and reset below. */
+    /* Everything ahead of l7_buf; each direction's buffer is bounded by its own l7_len,
+       which is reset here. */
     KEXDR_BZERO(v, __builtin_offsetof(struct sk_ctx_t, l7_buf));
     fill_csec(&v->sec);
     v->passive = passive;
@@ -831,8 +983,15 @@ KFUNC_PROBE(tcp_v6_connect, struct sock *sk, struct sockaddr *uaddr, int addr_le
 
    A listening socket has no owner until its handshake completes, which is why the
    write for a passive open happens at accept rather than at listen. */
+#ifdef KEXDR_ACCEPT_ARG
+/* 6.10 and later: inet_csk_accept(struct sock *sk, struct proto_accept_arg *arg) */
+struct proto_accept_arg;
+KRETFUNC_PROBE(inet_csk_accept, struct sock *lsk, struct proto_accept_arg *arg,
+               struct sock *ret)
+#else
 KRETFUNC_PROBE(inet_csk_accept, struct sock *lsk, int flags, int *err, bool kern,
                struct sock *ret)
+#endif
 {
     if (!ret) return 0;
     if (is_self()) return 0;
@@ -840,21 +999,58 @@ KRETFUNC_PROBE(inet_csk_accept, struct sock *lsk, int flags, int *err, bool kern
     struct sk_ctx_t *v = sk_ctx_map.sk_storage_get(ret, 0, BPF_SK_STORAGE_GET_F_CREATE);
     if (!v) return 0;
     stamp_socket(v, 1);
+
+    /* The accept is also a record of its own: the owner, which ran this accept, and
+       both ends of the connection. */
+    struct syscall_event_t *e = new_event(EV_ACCEPT);
+    if (!e) return 0;
+    u16 fam = 0, dport = 0, lport = 0;
+    bpf_probe_read_kernel(&fam, sizeof(fam), &ret->__sk_common.skc_family);
+    bpf_probe_read_kernel(&dport, sizeof(dport), &ret->__sk_common.skc_dport);
+    bpf_probe_read_kernel(&lport, sizeof(lport), &ret->__sk_common.skc_num);
+    e->data.acc.family = fam;
+    e->data.acc.dport = bpf_ntohs(dport);
+    e->data.acc.lport = lport;
+    if (fam == AF_INET) {
+        bpf_probe_read_kernel(&e->data.acc.daddr, 4, &ret->__sk_common.skc_daddr);
+        bpf_probe_read_kernel(&e->data.acc.saddr, 4, &ret->__sk_common.skc_rcv_saddr);
+    } else {
+        bpf_probe_read_kernel(e->data.acc.daddr6, 16, &ret->__sk_common.skc_v6_daddr);
+        bpf_probe_read_kernel(e->data.acc.saddr6, 16, &ret->__sk_common.skc_v6_rcv_saddr);
+    }
+    prio_events.perf_submit(ctx, e, sizeof(*e));
     return 0;
 }
 
-/* Connected UDP carries most DNS traffic and takes the same path. */
-KFUNC_PROBE(udp_sendmsg, struct sock *sk, struct msghdr *msg, size_t len)
+/* Connected UDP carries most DNS traffic and takes the same path.  Only a CONNECTED
+   socket is stamped: an unconnected datagram socket can talk to many peers, so its
+   packets have no single owning flow and fall back to the five-tuple, tagged degraded.
+   For UDP the kernel marks a connected socket with TCP_ESTABLISHED. */
+#ifndef TCP_ESTABLISHED
+#define TCP_ESTABLISHED 1
+#endif
+static __always_inline int stamp_connected_udp(struct sock *sk)
 {
     if (!sk) return 0;
     if (is_self()) return 0;
+    if (sk->__sk_common.skc_state != TCP_ESTABLISHED) return 0;
 
     struct sk_ctx_t *v = sk_ctx_map.sk_storage_get(sk, 0, 0);
-    if (v) return 0;   /* already owned */
+    if (v) return 0;   /* already owned: the creator keeps it */
     v = sk_ctx_map.sk_storage_get(sk, 0, BPF_SK_STORAGE_GET_F_CREATE);
     if (!v) return 0;
     stamp_socket(v, 0);
     return 0;
+}
+
+KFUNC_PROBE(udp_sendmsg, struct sock *sk, struct msghdr *msg, size_t len)
+{
+    return stamp_connected_udp(sk);
+}
+
+KFUNC_PROBE(udpv6_sendmsg, struct sock *sk, struct msghdr *msg, size_t len)
+{
+    return stamp_connected_udp(sk);
 }
 #endif /* KEXDR_KAPPA_TRACING */
 #endif /* KEXDR_KAPPA */
@@ -921,33 +1117,40 @@ static __always_inline u8 classify_window(u8 *buf, u32 len, u16 sport, u16 dport
     return L7_UNKNOWN;
 }
 
-/* Appends this packet's payload to the socket's reassembly window. */
-static __always_inline int window_append(struct __sk_buff *skb, struct sk_ctx_t *v,
+/* Appends this packet's payload to the window of direction d (0 ingress, 1 egress). */
+static __always_inline int window_append(struct __sk_buff *skb, struct sk_ctx_t *v, u32 d,
                                          u32 poff, u32 plen)
 {
+    d &= 1;
     /* The offset is bounded by masking rather than by a branch.  Branch refinement
        applies to a register, and clang may spill this value before the test and reload
        the unrefined copy afterwards, in which case the bound never reaches the pointer
        arithmetic and the verifier rejects the access.  A mask is data flow, so whatever
        gets spilled is already bounded. */
-    u32 off = v->l7_len & (MAX_L7 - 1);
+    u32 off = v->win[d].l7_len;
+    /* The empty asm makes clang forget what it knows about off (for instance, from the
+       previous chunk of the same packet), so it cannot drop the mask below as a no-op.
+       The verifier needs the mask; it cannot see clang's reasoning. */
+    asm volatile("" : "+r"(off));
+    off &= (MAX_L7 - 1);
     if (off >= MAX_L7 - L7_CHUNK)
         return 0;
 
     /* Copy exactly what this packet carries, up to one chunk.  Rounding down to a
        power of two would cut a short record such as a DNS question mid-field.  want is
        masked rather than clamped so its bound also reaches the pointer arithmetic. */
+    asm volatile("" : "+r"(plen));
     u32 want = plen & (L7_CHUNK - 1);   /* 0..255 */
     if (plen >= L7_CHUNK)
         want = L7_CHUNK - 1;
     if (want == 0)
         return 0;
 
-    /* off is at most MAX_L7-1 and want at most L7_CHUNK-1, while the buffer runs to
-       MAX_L7 + L7_CHUNK, so this is in range for every value either can take. */
-    if (bpf_skb_load_bytes(skb, poff, &v->l7_buf[off & (MAX_L7 - 1)], want) != 0)
+    /* off is at most MAX_L7-1 and want at most L7_CHUNK-1, while each direction's buffer
+       runs to MAX_L7 + L7_CHUNK, so this is in range for every value either can take. */
+    if (bpf_skb_load_bytes(skb, poff, &v->l7_buf[d][off & (MAX_L7 - 1)], want) != 0)
         return 0;
-    v->l7_len = off + want;             /* <= 767 + 255 = 1022 */
+    v->win[d].l7_len = off + want;      /* <= 767 + 255 = 1022 */
     return want;
 }
 
@@ -968,11 +1171,15 @@ static __always_inline int project_skb(struct __sk_buff *skb, u32 nhoff, u8 egre
     u8 l4 = 0;
     u16 l3_payload = 0;
 
+    u8 nonfirst_frag = 0;   /* no L4 header in this packet */
+
     if (ver == 4) {
         u8 ihl = (vbyte & 0x0F) * 4;
-        u16 tot = 0;
+        u16 tot = 0, frag = 0;
         if (bpf_skb_load_bytes(skb, nhoff + 2, &tot, 2) < 0) return 0;
         tot = bpf_ntohs(tot);
+        bpf_skb_load_bytes(skb, nhoff + 6, &frag, 2);
+        frag = bpf_ntohs(frag);
         bpf_skb_load_bytes(skb, nhoff + 8, &event->ip_ttl, 1);
         bpf_skb_load_bytes(skb, nhoff + 9, &l4, 1);
         bpf_skb_load_bytes(skb, nhoff + 12, &event->src_ip, 4);
@@ -981,18 +1188,54 @@ static __always_inline int project_skb(struct __sk_buff *skb, u32 nhoff, u8 egre
         l3_payload = tot - ihl;
         l4_off = nhoff + ihl;
         event->ip_ver = 4;
+        /* IP fragments fall back to L4 (Section 4.3): a first fragment still has its
+           ports, a later one has none; neither yields an L7 window. */
+        if (frag & 0x3FFF) {
+            event->ip_frag = 1;
+            if (frag & 0x1FFF) nonfirst_frag = 1;
+        }
     } else if (ver == 6) {
-        /* IPv4 and IPv6 are both parsed.  A chain of extension headers
-           past the fixed header is not walked; such a packet degrades to L4. */
-        u16 plen = 0;
-        if (bpf_skb_load_bytes(skb, nhoff + 4, &plen, 2) < 0) return 0;
-        l3_payload = bpf_ntohs(plen);
+        u16 plen6 = 0;
+        if (bpf_skb_load_bytes(skb, nhoff + 4, &plen6, 2) < 0) return 0;
+        l3_payload = bpf_ntohs(plen6);
         bpf_skb_load_bytes(skb, nhoff + 6, &l4, 1);
         bpf_skb_load_bytes(skb, nhoff + 7, &event->ip_ttl, 1);
         bpf_skb_load_bytes(skb, nhoff + 8, event->src_ip6, 16);
         bpf_skb_load_bytes(skb, nhoff + 24, event->dst_ip6, 16);
         l4_off = nhoff + 40;
         event->ip_ver = 6;
+
+        /* Walk up to 6 extension headers (hop-by-hop, routing, destination options,
+           fragment, AH) to reach the transport header.  A chain longer than that, or an
+           ESP header, leaves l4 unknown and the packet is not projected. */
+        u32 ext = 0;
+        #pragma unroll
+        for (int i = 0; i < 6; i++) {
+            u8 nh = 0, hl = 0;
+            if (l4 == 0 || l4 == 43 || l4 == 60) {
+                if (bpf_skb_load_bytes(skb, l4_off, &nh, 1) < 0) return 0;
+                bpf_skb_load_bytes(skb, l4_off + 1, &hl, 1);
+                u32 len = ((u32)hl + 1) * 8;
+                l4_off += len; ext += len; l4 = nh;
+            } else if (l4 == 44) {
+                u16 fo = 0;
+                if (bpf_skb_load_bytes(skb, l4_off, &nh, 1) < 0) return 0;
+                bpf_skb_load_bytes(skb, l4_off + 2, &fo, 2);
+                fo = bpf_ntohs(fo);
+                event->ip_frag = 1;
+                if (fo & 0xFFF8) nonfirst_frag = 1;
+                l4_off += 8; ext += 8; l4 = nh;
+            } else if (l4 == 51) {
+                if (bpf_skb_load_bytes(skb, l4_off, &nh, 1) < 0) return 0;
+                bpf_skb_load_bytes(skb, l4_off + 1, &hl, 1);
+                u32 len = ((u32)hl + 2) * 4;
+                l4_off += len; ext += len; l4 = nh;
+            } else {
+                break;
+            }
+        }
+        if (ext > l3_payload) return 0;
+        l3_payload -= ext;
     } else {
         return 0;
     }
@@ -1000,7 +1243,9 @@ static __always_inline int project_skb(struct __sk_buff *skb, u32 nhoff, u8 egre
     u32 poff = 0, plen = 0;
     u32 seq = 0;
 
-    if (l4 == IPPROTO_TCP) {
+    if (nonfirst_frag) {
+        /* no transport header: an L4 record without ports or payload */
+    } else if (l4 == IPPROTO_TCP) {
         u16 s = 0, d = 0;
         bpf_skb_load_bytes(skb, l4_off, &s, 2);
         bpf_skb_load_bytes(skb, l4_off + 2, &d, 2);
@@ -1014,6 +1259,7 @@ static __always_inline int project_skb(struct __sk_buff *skb, u32 nhoff, u8 egre
         bpf_skb_load_bytes(skb, l4_off + 13, &event->tcp_flags, 1);
         if (l3_payload > doff) plen = l3_payload - doff;
         poff = l4_off + doff;
+        if (event->ip_frag) plen = 0;          /* first fragment: ports only */
     } else if (l4 == IPPROTO_UDP) {
         u16 s = 0, d = 0;
         bpf_skb_load_bytes(skb, l4_off, &s, 2);
@@ -1022,9 +1268,11 @@ static __always_inline int project_skb(struct __sk_buff *skb, u32 nhoff, u8 egre
         event->dst_port = bpf_ntohs(d);
         if (l3_payload > 8) plen = l3_payload - 8;
         poff = l4_off + 8;
+        if (event->ip_frag) plen = 0;
     } else if (l4 == IPPROTO_ICMP || l4 == IPPROTO_ICMPV6) {
         plen = l3_payload;
         poff = l4_off;
+        if (event->ip_frag) plen = 0;
     } else {
         return 0;
     }
@@ -1076,6 +1324,8 @@ static __always_inline int project_skb(struct __sk_buff *skb, u32 nhoff, u8 egre
                 }
             }
         }
+        if (plen > event->payload_len)
+            event->truncated = 1;
         /* These bytes came from this packet, so the payload direction is the record's
            own direction -- unlike the exact path, where the shipped window may have
            been accumulated on earlier packets. */
@@ -1113,71 +1363,72 @@ static __always_inline int project_skb(struct __sk_buff *skb, u32 nhoff, u8 egre
         }
     }
 
-    /* ---- reassembly window ----
-       Up to 1024 B over the first 4 segments, in sequence order.  A field an adversary
-       split across segments therefore still classifies; a field deferred beyond the
-       window falls back to L4, which userspace reports rather than mis-parses. */
-    /* The window is PER DIRECTION.  Appending both directions into one buffer splices
-       a request and its reply together, and makes the in-sequence test meaningless
-       because the two directions carry independent sequence spaces.  The direction is
-       latched on the first payload-bearing packet, which picks the requesting side of
-       an active open and of an accepted connection alike -- in both cases the side
-       whose first bytes name the destination (request line, ClientHello, DNS question).
-       The other direction still yields flow records, just no payload. */
-    if (plen > 0 && !v->l7_dir_set) {
-        v->l7_dir_set = 1;
-        v->l7_dir = egress;
-    }
+    /* ---- reassembly windows, one per direction ----
+       Up to 1024 B over the first 4 in-order segments of each direction.  A field an
+       adversary split across segments therefore still classifies; a field deferred
+       beyond the window falls back to L4, which userspace reports rather than mis-parses.
+       Retransmissions and reordered segments inside the window are skipped: the window
+       does not advance, and the next in-sequence segment lands normally. */
+    u32 d = egress & 1;
+    struct dir_win_t *w = &v->win[d];
 
-    if (plen > 0 && !v->window_closed && v->l7_dir == egress) {
-        int in_order = (v->seg_count == 0) || (seq == v->next_seq) || (l4 != IPPROTO_TCP);
+    if (plen > 0 && !w->window_closed) {
+        int in_order = (w->seg_count == 0) || (seq == w->next_seq) || (l4 != IPPROTO_TCP);
         if (in_order) {
-            int n = window_append(skb, v, poff, plen);
+            /* A segment larger than one chunk is copied in up to five chunks, so a
+               single-segment ClientHello or HTTP request still fills the 1024 B window
+               instead of stopping at its first 255 bytes. */
+            int n = 0;
+            #pragma unroll
+            for (int k = 0; k < 5; k++) {
+                if ((u32)n >= plen) break;
+                int got = window_append(skb, v, d, poff + (u32)n, plen - (u32)n);
+                if (got <= 0) break;
+                n += got;
+            }
+            if ((u32)n < plen)
+                w->cut = 1;
             if (n > 0) {
-                v->seg_count++;
-                if (l4 == IPPROTO_TCP) v->next_seq = seq + plen;
-                /* The window also has to close when the message is simply complete.
-                   Waiting only for MAX_SEGS or a full buffer means a one-segment
-                   request -- an HTTP GET, a DNS question, a short ClientHello, i.e.
-                   the common case -- never closes, so its projection is never shipped
-                   and the flow reports no logical destination at all.  PSH is the
-                   sender saying "that was a message"; a datagram is one by definition.
+                w->seg_count++;
+                if (l4 == IPPROTO_TCP) w->next_seq = seq + plen;
+                /* The window also closes when the message is complete.  Waiting only
+                   for MAX_SEGS or a full buffer would leave a one-segment request (an
+                   HTTP GET, a DNS question, a short ClientHello: the common case) open
+                   forever.  PSH marks the end of a write; a datagram is one message.
                    A ClientHello split across segments still accumulates, because the
                    stack sets PSH only on the last segment of a write. */
                 u8 psh = (l4 == IPPROTO_TCP) ? (event->tcp_flags & 0x08) : 1;
-                if (v->seg_count >= MAX_SEGS || v->l7_len >= MAX_L7 - L7_CHUNK || psh)
-                    v->window_closed = 1;
+                if (w->seg_count >= MAX_SEGS || w->l7_len >= MAX_L7 - L7_CHUNK || psh)
+                    w->window_closed = 1;
             }
         }
-        /* a retransmission or a reorder inside the window is tolerated: we simply
-           do not advance, and the next in-sequence segment lands normally */
-    } else if (plen > 0) {
-        v->window_closed = 1;
     }
 
-    if (v->l7_proto == L7_UNKNOWN)
-        v->l7_proto = classify_window(v->l7_buf, v->l7_len,
+    if (v->l7_proto == L7_UNKNOWN && w->l7_len > 0)
+        v->l7_proto = classify_window(v->l7_buf[d], w->l7_len,
                                       event->src_port, event->dst_port, l4);
     event->app_protocol = v->l7_proto;
-    event->seg_count = (u8)v->seg_count;
+    event->seg_count = (u8)w->seg_count;
 
-    /* Emit the projection once the window closes, then coalesce flow records so a
-       long-lived socket does not re-ship its prefix on every packet. */
+    /* Emit each direction's projection once its window closes, then coalesce flow
+       records so a long-lived socket does not re-ship its prefix on every packet. */
     u64 now = event->timestamp;
     int emit = 0;
 
-    if (v->window_closed && !v->emitted_l7) {
-        v->emitted_l7 = 1;
+    if (w->window_closed && !w->emitted_l7) {
+        w->emitted_l7 = 1;
         emit = 1;
-        u32 n = v->l7_len;
+        u32 n = w->l7_len;
         if (n > MAX_L7) n = MAX_L7;
         event->payload_len = (u16)n;
-        event->truncated = (v->seg_count >= MAX_SEGS) ? 1 : 0;
-        event->l7_dir = v->l7_dir;
-        /* Both sides are map values, i.e. direct memory: the helper buys nothing here
-           and bpf_probe_read_kernel is one of the constructs gated per program type.
-           An unrolled word copy has neither problem. */
-        KEXDR_BCOPY_L7(event->raw_payload, v->l7_buf);
+        /* Truncated: the segment budget ran out, or a segment was longer than the room
+           left.  Userspace then reports a missing field as an L4 fallback rather than
+           as absent (a post-quantum ClientHello can put the SNI past 1024 B). */
+        event->truncated = (w->seg_count >= MAX_SEGS || w->cut) ? 1 : 0;
+        event->l7_dir = (u8)d;
+        /* Both sides are map values, i.e. direct memory: an unrolled word copy avoids
+           the helper, which is gated per program type. */
+        KEXDR_BCOPY_L7(event->raw_payload, v->l7_buf[d]);
     } else if ((now - v->last_report_ns) > COALESCE_TTL_NS) {
         emit = 1;
         event->payload_len = 0;   /* flow record: header semantics only */
@@ -1218,6 +1469,10 @@ int socket_filter(struct __sk_buff *skb)
 # ============================================================================
 # Userspace: wire structures (must mirror the C definitions byte for byte)
 # ============================================================================
+# event data layout, mirrored from the C side (DATA_BUF_LEN_MAX, EXEC_PATH_LEN, ...)
+DATA_LEN, EXEC_PATH_LEN, MAX_ARGS, ARG_LEN, REN_NAME_LEN = 384, 128, 8, 32, 188
+
+
 class Csec(ct.Structure):
     """Security context: timestamp, PID, PPID, UID, cgroup id, binary identity."""
     _pack_ = 1
@@ -1231,6 +1486,7 @@ class Csec(ct.Structure):
         ("bin_dev", ct.c_uint64),
         ("bin_ino", ct.c_uint64),
         ("bin_gen", ct.c_uint64),
+        ("start_ns", ct.c_uint64),
         ("comm", ct.c_char * 16),
     ]
 
@@ -1241,7 +1497,7 @@ class SyscallEvent(ct.Structure):
         ("sec", Csec),
         ("event_type", ct.c_uint32),
         ("arg_count", ct.c_uint32),
-        ("data", ct.c_ubyte * 256),
+        ("data", ct.c_ubyte * DATA_LEN),
     ]
 
 
@@ -1270,6 +1526,7 @@ class NetworkEvent(ct.Structure):
         ("truncated", ct.c_uint8),
         ("passive", ct.c_uint8),
         ("l7_dir", ct.c_uint8),
+        ("ip_frag", ct.c_uint8),
         ("raw_payload", ct.c_ubyte * 1024),
     ]
 
@@ -1283,8 +1540,22 @@ class MmapData(ct.Structure):
         ("flags", ct.c_uint32),
         ("wx_now", ct.c_uint8),
         ("wx_promoted", ct.c_uint8),
-        ("jit_baseline", ct.c_uint8),
+        ("reserved", ct.c_uint8),
         ("pad", ct.c_uint8),
+    ]
+
+
+class AcceptData(ct.Structure):
+    _pack_ = 1
+    _fields_ = [
+        ("daddr", ct.c_uint32),
+        ("saddr", ct.c_uint32),
+        ("dport", ct.c_uint16),
+        ("lport", ct.c_uint16),
+        ("family", ct.c_uint16),
+        ("_r", ct.c_uint16),
+        ("daddr6", ct.c_ubyte * 16),
+        ("saddr6", ct.c_ubyte * 16),
     ]
 
 
@@ -1303,6 +1574,7 @@ class ConnectData(ct.Structure):
 EV_EXEC, EV_OPEN, EV_CONNECT = 0, 1, 2
 EV_MEMFD, EV_INJECT, EV_DELETE, EV_SETUID, EV_MMAP = 5, 6, 7, 8, 9
 EV_MPROTECT, EV_BIND, EV_FORK, EV_EXIT = 10, 11, 12, 13
+EV_RENAME, EV_LINK, EV_ACCEPT = 14, 15, 16
 
 A_EXACT, A_DEGRADED = 1, 2
 
@@ -1320,20 +1592,80 @@ PORT_MAP = {
     3306: "MySQL", 5432: "PostgreSQL", 6379: "Redis", 27017: "MongoDB",
 }
 
-# Runtimes whose W+X mappings are ordinary JIT behaviour.  The kernel
-# only annotates; the decision to down-weight stays in userspace and in the graph.
 TASK_COMM_LEN = 16  # must match the kernel-side #define
 
-JIT_BASELINE_COMMS = [
-    "java", "node", "python3", "python", "mono", "dotnet", "chrome",
-    "firefox", "beam.smp", "ruby", "julia", "lua", "php-fpm", "wine",
-]
+# JIT allowlist, keyed by binary hash AND path.  Loaded from --jit-allowlist; one entry
+# per line: "sha256:<hex> /absolute/path/to/binary".  A W+X mapping by an allowlisted
+# binary raises no injection signal.  Keying on the hash means a payload that only
+# names itself after a JIT runtime (or a kernel thread) is not exempt.
+JIT_ALLOWLIST = set()
+
+
+def load_jit_allowlist(path):
+    entries = set()
+    if not path:
+        return entries
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            line = line.split('#', 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split(None, 1)
+            if len(parts) != 2 or not parts[0].startswith('sha256:'):
+                print(f"{C.WARNING}jit allowlist: skipping malformed line: {line}{C.ENDC}")
+                continue
+            entries.add((parts[0].lower(), os.path.normpath(parts[1].strip())))
+    return entries
+
+
+def exe_path(pid):
+    try:
+        p = os.readlink("/proc/%d/exe" % pid)
+        return p[:-len(" (deleted)")] if p.endswith(" (deleted)") else p
+    except Exception:
+        return None
+
+
+def jit_allowlisted(binary_hash, pid):
+    if not JIT_ALLOWLIST or not binary_hash or not binary_hash.startswith('sha256:'):
+        return False
+    path = exe_path(pid)
+    return bool(path) and (binary_hash, os.path.normpath(path)) in JIT_ALLOWLIST
 
 ansi_escape = re.compile(r'(?:\x1B[@-_]|[\x80-\x9F])[0-?]*[ -/]*[@-~]|\x1B]0;.*?\x07')
 
 seen_flows = {}
 attached_interfaces = set()
-attach_latencies = []          # mean attach latency after iface creation
+iface_socks = {}               # interface -> raw socket fd of the degraded leg
+
+
+def attach_iface(sock_fn, iface):
+    """Attach the degraded leg to one interface and keep its socket, so that the socket
+    can be closed when the interface goes away.  Container hosts create and delete veth
+    interfaces all day; BCC keeps only the last socket, and the others would leak until
+    the probe runs out of file descriptors."""
+    before = getattr(sock_fn, "sock", None)
+    try:
+        BPF.attach_raw_socket(sock_fn, iface)
+    except Exception:
+        return False
+    fd = getattr(sock_fn, "sock", None)
+    if fd is not None and fd != before:
+        iface_socks[iface] = fd
+    attached_interfaces.add(iface)
+    return True
+
+
+def detach_gone(current):
+    for iface in list(attached_interfaces - current):
+        fd = iface_socks.pop(iface, None)
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        attached_interfaces.discard(iface)
+attach_latencies = [0.0, 0]    # sum and count: a mean, not a list that grows with veth churn
 
 # kappa index: <netns, cookie> -> owning process, published for the orchestrator.
 kappa_index = OrderedDict()
@@ -1347,6 +1679,14 @@ EXACT_FLOW_TTL_S = 10.0
 # H(bin): SHA-256 resolved once per <dev, ino, generation> and cached.
 _binhash_cache = OrderedDict()
 BINHASH_CACHE_MAX = 8192
+
+# Heartbeat (Section 3.2): an adversary with CAP_BPF can detach the programs; keXDR
+# notices through heartbeat loss.  Each heartbeat runs a short canary process and checks
+# that its execve reached the log through the kernel hook, so a detached probe shows up
+# as a missing canary rather than as a quiet host.
+HEARTBEAT_MARK = "--kexdr-heartbeat-"
+heartbeat_state = {"seq": 0, "pending": None, "seen": set()}
+MY_PID = 0
 
 STATS = {
     "syscall_events": 0,
@@ -1395,6 +1735,56 @@ def decode_tcp_flags(flags):
     return "[" + ", ".join(res) + "]" if res else "[NONE]"
 
 
+O_WRONLY, O_RDWR, O_TRUNC = 0o1, 0o2, 0o1000
+WRITE_INTENT_MASK = O_WRONLY | O_RDWR | O_TRUNC
+AT_FDCWD = -100
+
+
+# pid -> cwd, read while the process is alive.  Filled on EXEC (from the process, or
+# from its parent, whose cwd it inherited at fork) and on every successful lookup.
+_cwd_cache = OrderedDict()
+CWD_CACHE_MAX = 16384
+
+
+def remember_cwd(pid, ppid=None):
+    for cand in (pid, ppid):
+        if not cand:
+            continue
+        try:
+            cwd = os.readlink("/proc/%d/cwd" % cand)
+        except Exception:
+            continue
+        _cwd_cache[pid] = cwd
+        _cwd_cache.move_to_end(pid)
+        if len(_cwd_cache) > CWD_CACHE_MAX:
+            _cwd_cache.popitem(last=False)
+        return cwd
+    return None
+
+
+def normalise_path(path, dfd, pid):
+    """Artifact keys use the normalised absolute path (Section 5).
+
+    A relative path is resolved against the process's cwd (dfd == AT_FDCWD) or the
+    directory behind dfd, read from /proc while the process is still alive.  If that is
+    no longer possible the path is kept as given and marked, never guessed.
+    """
+    if not path:
+        return path
+    if path.startswith('/'):
+        return os.path.normpath(path)
+    try:
+        if dfd == AT_FDCWD:
+            base = remember_cwd(pid) or _cwd_cache.get(pid)
+        else:
+            base = os.readlink("/proc/%d/fd/%d" % (pid, dfd))
+        if base:
+            return os.path.normpath(os.path.join(base, path))
+    except Exception:
+        pass
+    return "unresolved:" + path
+
+
 def binary_hash(sec, pid):
     """Resolve H(bin) from the inode identity the kernel captured.
 
@@ -1414,6 +1804,12 @@ def binary_hash(sec, pid):
     digest = None
     try:
         with open("/proc/%d/exe" % pid, "rb") as f:
+            # The record may be processed after the task exec'd something else (an
+            # execve record carries the pre-exec binary).  Hashing the new binary and
+            # caching it under the old identity would mislabel every later record, so
+            # the file is hashed only if it is still the inode the kernel reported.
+            if os.fstat(f.fileno()).st_ino != sec.bin_ino:
+                return "inode:%d:%d:%d" % ident
             h = hashlib.sha256()
             while True:
                 chunk = f.read(1 << 20)
@@ -1422,7 +1818,10 @@ def binary_hash(sec, pid):
                 h.update(chunk)
             digest = "sha256:" + h.hexdigest()
     except Exception:
-        digest = "inode:%d:%d:%d" % ident
+        # The process is gone before its binary could be read.  The identity string is
+        # returned but not cached: a later process running the same binary must still
+        # get its hash (the JIT allowlist and the Tombstone are keyed by it).
+        return "inode:%d:%d:%d" % ident
 
     _binhash_cache[ident] = digest
     if len(_binhash_cache) > BINHASH_CACHE_MAX:
@@ -1441,6 +1840,7 @@ def csec_dict(sec, pid_hint=None):
         "netns": int(sec.netns),
         "comm": sec.comm.decode('utf-8', 'replace').rstrip('\x00'),
         "boot_ns": int(sec.ts),
+        "start_ns": int(sec.start_ns),
     }
     bh = binary_hash(sec, pid)
     if bh:
@@ -1459,14 +1859,16 @@ def remember_kappa(netns, cookie, sec):
 
 
 # ============================================================================
-# Rotated JSON logging (unchanged behaviour: YYYY-MM-DD/audit_HH.json)
+# Rotated JSON logging: YYYY-MM-DD/audit_HH.json, in UTC
 # ============================================================================
 def get_log_file_handle():
-    global LOG_BASE_DIR, CURRENT_LOG_HANDLE, CURRENT_FILE_PATH
+    global CURRENT_LOG_HANDLE, CURRENT_FILE_PATH
     if not LOG_BASE_DIR:
         return None
 
-    now = datetime.now()
+    # UTC, like the records' own timestamps: local time would repeat an hour file at a
+    # daylight-saving change and put a record in a day directory other than its date
+    now = datetime.now(timezone.utc)
     day_dir = os.path.join(LOG_BASE_DIR, now.strftime("%Y-%m-%d"))
     full_path = os.path.join(day_dir, "audit_%s.json" % now.strftime("%H"))
 
@@ -1486,25 +1888,79 @@ def get_log_file_handle():
         try:
             CURRENT_LOG_HANDLE = open(full_path, 'a', encoding='utf-8')
             CURRENT_FILE_PATH = full_path
+            # A probe killed mid-write leaves a partial last line.  Appending to it
+            # would glue the next record to it, and the reader drops both.
+            if not _ends_with_newline(full_path):
+                CURRENT_LOG_HANDLE.write('\n')
+                CURRENT_LOG_HANDLE.flush()
             print(f"{C.OKCYAN}Log rotated: {full_path}{C.ENDC}")
         except Exception as e:
-            print(f"{C.FAIL}Failed to open log file: {e}{C.ENDC}")
+            if CURRENT_LOG_HANDLE:
+                try:
+                    CURRENT_LOG_HANDLE.close()
+                except Exception:
+                    pass
+            CURRENT_LOG_HANDLE, CURRENT_FILE_PATH = None, None
+            _log_problem(f"cannot open log file {full_path}: {e}")
             return None
     return CURRENT_LOG_HANDLE
 
 
+def _ends_with_newline(path):
+    """True for an empty file or one whose last byte is a newline."""
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell() == 0:
+                return True
+            f.seek(-1, os.SEEK_END)
+            return f.read(1) == b'\n'
+    except OSError:
+        return True
+
+
+LOG_PROBLEMS = {'dropped': 0, 'last_notice': 0.0}
+
+
+def _log_problem(msg):
+    """Records the probe could not write are counted; the reason is printed at most
+    once a minute, not once per event (a full disk would flood the console)."""
+    LOG_PROBLEMS['dropped'] += 1
+    now = time.time()
+    if now - LOG_PROBLEMS['last_notice'] >= 60.0:
+        LOG_PROBLEMS['last_notice'] = now
+        print(f"{C.FAIL}Log write failed ({LOG_PROBLEMS['dropped']} records dropped so far): "
+              f"{msg}{C.ENDC}", file=sys.stderr, flush=True)
+
+
+LOG_LOCK = threading.Lock()
+
+
 def log_json_event(data):
+    # The main loop and the interface-discovery thread (heartbeats) both log: at the
+    # top of the hour one of them would close the handle the other is writing to.
+    with LOG_LOCK:
+        _log_json_event(data)
+
+
+def _log_json_event(data):
     handle = get_log_file_handle()
     if not handle:
         return
     try:
         if 'timestamp' not in data:
             data['timestamp'] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        json.dump(data, handle)
-        handle.write('\n')
+        # Serialise first, then write one line: json.dump streams, so a value it cannot
+        # encode would leave half a record in the file, glued to the next one.
+        line = json.dumps(data) + '\n'
+    except (TypeError, ValueError) as e:
+        _log_problem(f"record not serialisable: {e}")
+        return
+    try:
+        handle.write(line)
         handle.flush()
-    except Exception:
-        pass
+    except Exception as e:
+        _log_problem(str(e))
 
 
 def format_header(ts, tag, color, pid, uid, ppid, cg, comm):
@@ -1518,6 +1974,58 @@ def hdr(ts, tag, color, sec):
 
 # --- L7 Parsers ---
 
+# Credential fields are zeroed by the decoder, before a record is printed, logged or
+# reaches the orchestrator (Ethics: Minimizing Harm).
+ZEROED = "[zeroed]"
+HTTP_CREDENTIAL_HEADERS = {'authorization', 'proxy-authorization', 'cookie', 'set-cookie',
+                           'x-api-key'}
+
+
+HTTP_SECRET_PARAM = re.compile(
+    r'([?&;][^=&#;\s]*?(?:pass|pwd|token|secret|key|sig|auth|session|sid|credential|'
+    r'code|otp|jwt|saml)[^=&#;\s]*=)[^&#;\s]*', re.I)
+
+
+_SECRET_NAME = r'(?:pass|pwd|token|secret|api[-_]?key|apikey|auth|credential|session)'
+_ARG_SECRET_EQ = re.compile(r'^(-{0,2}[\w.-]*' + _SECRET_NAME + r'[\w.-]*[=:])(.+)$', re.I)
+_ARG_URL_USERINFO = re.compile(r'(://)[^/@\s]+@')
+_ARG_SECRET_OPT = re.compile(r'^--[\w.-]*' + _SECRET_NAME + r'[\w.-]*$', re.I)
+_ARG_HEADER = re.compile(r'^\s*(authorization|proxy-authorization|cookie|x-api-key|'
+                         r'x-auth-token)\s*:', re.I)
+
+
+def redact_argv(cmd, argv):
+    """argv is logged and reaches the model, so credentials on a command line are
+    zeroed as they are in payloads: --password=x, NAME_TOKEN=x, the value after
+    --password / sshpass -p / curl -u user:pw, mysql -pSECRET, a -H Authorization
+    header and URL userinfo.  The option names stay, so rules still match."""
+    base = os.path.basename(str(cmd)).lower()
+    out, nxt = [], None
+    for a in argv:
+        if nxt == 'all' and not a.startswith('-'):   # a flag that takes no value is not one
+            out.append(ZEROED); nxt = None; continue
+        if nxt == 'after_colon':
+            out.append(a.split(':', 1)[0] + ':' + ZEROED if ':' in a else ZEROED)
+            nxt = None; continue
+        nxt = None
+        a = _ARG_URL_USERINFO.sub(r'\1' + ZEROED + '@', a)
+        if _ARG_HEADER.match(a):
+            a = a.split(':', 1)[0] + ': ' + ZEROED
+        elif _ARG_SECRET_OPT.match(a) or (base == 'sshpass' and a == '-p'):
+            nxt = 'all'
+        elif base.startswith('curl') and a in ('-u', '--user', '-U', '--proxy-user'):
+            nxt = 'after_colon'
+        elif base.startswith(('mysql', 'mariadb')) and a.startswith('-p') and len(a) > 2 \
+                and not a.startswith('--'):
+            a = '-p' + ZEROED
+        else:
+            m = _ARG_SECRET_EQ.match(a)
+            if m:
+                a = m.group(1) + ZEROED
+        out.append(a)
+    return out
+
+
 def parse_http_details(payload):
     try:
         text = payload[:1024].decode('utf-8', 'ignore')
@@ -1527,12 +2035,19 @@ def parse_http_details(payload):
         methods = ('GET ', 'POST ', 'PUT ', 'DELETE ', 'HEAD ', 'OPTIONS ', 'PATCH ', 'HTTP/')
         if not lines[0].startswith(methods): return None
 
-        info = [f"Request/Status: {C.BOLD}{lines[0][:100]}{C.ENDC}"]
+        # userinfo in an absolute-form request target (a proxy request) is a credential
+        first = re.sub(r'(://)[^/@\s]+@', r'\1' + ZEROED + '@', lines[0])
+        # so is the value of a query parameter named like one (?password=, &token=,
+        # X-Amz-Signature=, &session_id=): the request line is logged, its secrets are not
+        first = HTTP_SECRET_PARAM.sub(lambda m: m.group(1) + ZEROED, first)
+        info = [f"Request/Status: {C.BOLD}{first[:100]}{C.ENDC}"]
         for line in lines[1:]:
             line = line.strip()
             if not line: break
             if ': ' in line:
                 key, val = line.split(': ', 1)
+                if key.strip().lower() in HTTP_CREDENTIAL_HEADERS:
+                    val = ZEROED
                 val_display = val if len(val) < 120 else val[:117] + "..."
                 info.append(f"{C.DIM}{key}:{C.ENDC} {val_display}")
 
@@ -1542,6 +2057,8 @@ def parse_http_details(payload):
 
 
 def parse_generic_text(payload):
+    """Not used for records: an undecoded payload (telnet, a custom C2 protocol) keeps
+    only its L4 record, because nothing in it can be told apart from a credential."""
     try:
         text = payload[:512].decode('utf-8', 'ignore')
         printable = sum(1 for c in text if c.isprintable() or c in '\r\n\t')
@@ -1635,8 +2152,21 @@ def parse_smb_details(payload):
 
 def parse_ftp_details(payload):
     try:
-        return payload.decode('utf-8', 'ignore').strip()
-    except:
+        out = []
+        for line in payload.decode('utf-8', 'ignore').splitlines()[:8]:
+            line = line.strip()
+            if not line:
+                continue
+            verb = line.split(' ', 1)[0].upper()
+            # only what has the shape of FTP: a command verb or a numeric reply.  Port 21
+            # can carry anything, and an unrecognised line may hold a credential.
+            if not (re.fullmatch(r'[A-Z]{3,4}', verb) or re.fullmatch(r'\d{3}-?', verb[:4])):
+                continue
+            if verb in ('PASS', 'ACCT'):
+                line = f"{verb} {ZEROED}"
+            out.append(line[:120])
+        return "\n".join(out) or None
+    except Exception:
         return None
 
 
@@ -1661,18 +2191,32 @@ def parse_redis_details(payload):
                     elif curr:
                         args.append(curr.decode('utf-8', 'ignore'))
                     idx += 1
-                return f"Redis Cmd: {' '.join(args)}"
+                return f"Redis Cmd: {' '.join(redact_redis(args))}"
             except:
                 pass
         elif marker == b'+':
             return f"Redis Status: {text[1:]}"
         if text:
-            first = text.split()[0].upper()
-            if first in {'PING', 'SET', 'GET', 'DEL', 'KEYS', 'INFO', 'SELECT', 'AUTH'}:
-                return f"Redis Inline: {text[:80]}"
+            words = text.split()
+            first = words[0].upper()
+            if first in {'PING', 'SET', 'GET', 'DEL', 'KEYS', 'INFO', 'SELECT', 'AUTH', 'HELLO'}:
+                return f"Redis Inline: {' '.join(redact_redis(words))[:80]}"
         return None
     except:
         return None
+
+
+def redact_redis(args):
+    """AUTH [user] password, and HELLO ... AUTH user password."""
+    out = list(args)
+    up = [a.upper() for a in out]
+    if up and up[0] == 'AUTH':
+        out[1:] = [ZEROED] * (len(out) - 1)
+    if 'AUTH' in up[1:] and up[0] == 'HELLO':
+        i = up.index('AUTH', 1)
+        for j in range(i + 1, min(i + 3, len(out))):
+            out[j] = ZEROED
+    return out
 
 
 def parse_mysql_details(payload):
@@ -1683,7 +2227,7 @@ def parse_mysql_details(payload):
         if seq == 0 and len(body) > 0:
             cmd = body[0]
             if cmd == 0x03: return f"MySQL Query: {body[1:].decode('utf-8', 'ignore').strip()}"
-            if len(body) > 10 and body[0] == 10: return f"MySQL Server Greeting"
+            if len(body) > 10 and body[0] == 10: return "MySQL Server Greeting"
         if seq == 1 and len(body) > 30: return "MySQL Login Attempt"
         return None
     except:
@@ -1696,6 +2240,8 @@ def parse_pgsql_details(payload):
         if chr(payload[0]) == 'Q':
             query = payload[5:].split(b'\x00')[0].decode('utf-8', 'ignore')
             return f"PgSQL Query: {query}"
+        if chr(payload[0]) == 'p':
+            return f"PgSQL PasswordMessage {ZEROED}"
         return None
     except:
         return None
@@ -1721,14 +2267,42 @@ def parse_ldap_details(payload):
 # SNAT rule applies downstream of connect().  The orchestrator needs it as a field,
 # not buried in a display string, because it is the join key for the gateway leg.
 # ============================================================================
+def normalise_host(h):
+    """Destination names are compared across records (the gateway join matches a
+    request's name against a later flow), so they are put in one form: lower case, no
+    trailing dot, no port.  "[v6]:port" keeps the address inside the brackets."""
+    if not h:
+        return None
+    h = h.strip().lower()
+    if h.startswith('['):
+        h = h[1:].split(']', 1)[0]
+    elif h.count(':') == 1:
+        h = h.split(':', 1)[0]
+    h = h.rstrip('.')
+    return h or None
+
+
 def _http_host(payload):
     try:
         head = payload[:1024].decode('utf-8', 'ignore')
-        for line in head.split('\r\n')[1:]:
+        lines = head.split('\r\n')
+        # CONNECT names its target in the request line (the proxy case)
+        first = lines[0].split(' ')
+        if len(first) >= 2 and first[0] == 'CONNECT':
+            return normalise_host(first[1])
+        # absolute form ("GET http://host/x", sent to a forward proxy): the target's
+        # authority names the destination and takes precedence over Host (RFC 9112 3.2.2)
+        if len(first) >= 2 and first[1][:8].lower().startswith(('http://', 'https://')):
+            auth = first[1].split('://', 1)[1].split('/', 1)[0].split('?', 1)[0]
+            auth = auth.rsplit('@', 1)[-1]          # never the userinfo
+            h = normalise_host(auth)
+            if h:
+                return h
+        for line in lines[1:]:
             if not line:
                 break
             if line.lower().startswith('host:'):
-                return line.split(':', 1)[1].strip()
+                return normalise_host(line.split(':', 1)[1])
     except Exception:
         pass
     return None
@@ -1762,7 +2336,7 @@ def _tls_sni(payload):
             if etype == 0x0000 and pos + 9 <= len(payload):
                 nlen = (payload[pos + 7] << 8) | payload[pos + 8]
                 if pos + 9 + nlen <= len(payload):
-                    sni = payload[pos + 9: pos + 9 + nlen].decode('utf-8', 'ignore')
+                    sni = normalise_host(payload[pos + 9: pos + 9 + nlen].decode('utf-8', 'ignore'))
             elif etype == 0xfe0d:
                 ech = True
             pos += 4 + elen
@@ -1771,8 +2345,10 @@ def _tls_sni(payload):
         return None, False
 
 
-def _dns_qname(payload):
+def _dns_qname(payload, tcp=False):
     try:
+        if tcp:
+            payload = payload[2:]          # DNS over TCP: 2-byte length prefix
         if len(payload) < 13:
             return None
         pos, labels = 12, []
@@ -1785,18 +2361,19 @@ def _dns_qname(payload):
                 break
             labels.append(payload[pos:pos + n].decode('utf-8', 'ignore'))
             pos += n
-        return ".".join(labels) if labels else None
+        return normalise_host(".".join(labels)) if labels else None
     except Exception:
         return None
 
 
-def extract_l7_destination(proto_id, payload, dst_port, truncated):
+def extract_l7_destination(proto_id, payload, dst_port, truncated, l4=17):
     """-> (logical_dst, kind, status).
 
     status is one of L7_RESOLVED / L7_UNRESOLVED / L7_FALLBACK_L4.  We never invent a
     destination: QUIC and Encrypted Client Hello are reported unresolved, and a header
-    deferred past the projection window is reported as an L4 fallback.  the cases; keeping them distinct in the log is what lets the orchestrator
-    avoid asserting attribution it cannot establish.
+    deferred past the projection window (or an IP fragment) is reported as an L4
+    fallback.  Keeping the cases distinct in the log is what lets the orchestrator avoid
+    asserting a destination it cannot establish.
     """
     if proto_id == 20:                       # QUIC
         return None, "quic", L7_UNRESOLVED
@@ -1812,14 +2389,16 @@ def extract_l7_destination(proto_id, payload, dst_port, truncated):
 
     if proto_id == 14:
         sni, ech = _tls_sni(payload)
-        if sni:
-            return sni, "tls_sni", L7_RESOLVED
+        # With ECH the cleartext SNI is the provider's public name, not the destination,
+        # so ECH is unresolved even when an SNI is present.
         if ech:
             return None, "tls_ech", L7_UNRESOLVED
+        if sni:
+            return sni, "tls_sni", L7_RESOLVED
         return None, "tls_sni", (L7_FALLBACK_L4 if truncated else L7_UNRESOLVED)
 
     if proto_id == 7:
-        q = _dns_qname(payload)
+        q = _dns_qname(payload, tcp=(l4 == 6))
         if q:
             return q, "dns_qname", L7_RESOLVED
         return None, "dns_qname", L7_FALLBACK_L4
@@ -1830,11 +2409,22 @@ def extract_l7_destination(proto_id, payload, dst_port, truncated):
 # ============================================================================
 # Network event handler
 # ============================================================================
+# One console line per event is for a person watching a terminal.  Under Docker or a
+# service manager stdout is a log that nobody rotates (the json-file driver keeps it
+# all), and a busy host would fill the disk with it: there only the start-up notes,
+# warnings and the periodic [stats] line are printed.  --echo / --no-echo override.
+ECHO = sys.stdout.isatty()
+
+
+def echo(*a, **kw):
+    if ECHO:
+        print(*a, **kw)
+
+
 def handle_network_event(cpu, data, size):
     try:
         ev = ct.cast(data, ct.POINTER(NetworkEvent)).contents
         STATS["network_events"] += 1
-        ts = datetime.now().strftime("%H:%M:%S")
         now = time.time()
 
         if ev.ip_ver == 6:
@@ -1904,8 +2494,7 @@ def handle_network_event(cpu, data, size):
                 l7_info = parse_ftp_details(payload)
             elif proto_id == 11:
                 l7_info = parse_ldap_details(payload)
-            if not l7_info:
-                l7_info = parse_generic_text(payload)
+            # an undecoded payload keeps only its L4 record (no raw text is logged)
 
         if proto_name == "UNKNOWN":
             if ev.dst_port in PORT_MAP:
@@ -1918,7 +2507,7 @@ def handle_network_event(cpu, data, size):
                 proto_name = "UDP"
 
         logical_dst, l7_kind, l7_status = extract_l7_destination(
-            proto_id, payload, ev.dst_port, bool(ev.truncated))
+            proto_id, payload, ev.dst_port, bool(ev.truncated), ev.protocol)
         if l7_status == L7_UNRESOLVED:
             STATS["l7_unresolved"] += 1
 
@@ -1928,27 +2517,32 @@ def handle_network_event(cpu, data, size):
         direction = {1: "egress", 0: "ingress", 2: "promisc"}.get(ev.egress, "unknown")
         kappa = ("%d:%d" % (ev.netns, ev.cookie)) if exact else None
 
-        if should_print:
+        # The console is de-duplicated per flow; the log is not, for exact records: the
+        # kernel already coalesces them per socket, and a record dropped here (say, the
+        # one carrying an undecodable payload) would be lost to the orchestrator.  The
+        # degraded leg reports every packet, so its records keep the 5 s de-duplication.
+        if should_print or exact:
             seen_flows[dedup_key] = now
-            print(f"{C.DIM}{'-' * 78}{C.ENDC}")
-            tag = (f"{C.OKGREEN}kappa={kappa}{C.ENDC}" if exact
-                   else f"{C.WARNING}DEGRADED (kappa5){C.ENDC}")
-            print(f"{C.C_NET}[ NET   ] {sip}:{ev.src_port} --> {dip}:{ev.dst_port} "
-                  f"({proto_name}){C.ENDC} {C.DIM}[{direction}]{C.ENDC} {tag}")
-            if exact:
-                comm = ev.sec.comm.decode('utf-8', 'replace').rstrip('\x00')
-                print(f"         {C.DIM}owner: {comm} pid={ev.sec.pid} "
-                      f"cg={ev.sec.cgroup_id} {'passive' if ev.passive else 'active'}{C.ENDC}")
-            if logical_dst:
-                print(f"         {C.DIM}logical dst ({l7_kind}):{C.ENDC} {C.BOLD}{logical_dst}{C.ENDC}")
-            elif l7_status == L7_UNRESOLVED:
-                print(f"         {C.DIM}logical dst: unresolved ({l7_kind}){C.ENDC}")
-            if ev.protocol == 6:
-                print(f"         {C.DIM}Flags: {decode_tcp_flags(ev.tcp_flags)} "
-                      f"segs={ev.seg_count}{C.ENDC}")
-            if l7_info:
-                for line in str(l7_info).split('\n'):
-                    print(f"         {C.DIM}|-{C.ENDC} {line}")
+            if should_print:
+                echo(f"{C.DIM}{'-' * 78}{C.ENDC}")
+                tag = (f"{C.OKGREEN}kappa={kappa}{C.ENDC}" if exact
+                       else f"{C.WARNING}DEGRADED (kappa5){C.ENDC}")
+                echo(f"{C.C_NET}[ NET   ] {sip}:{ev.src_port} --> {dip}:{ev.dst_port} "
+                      f"({proto_name}){C.ENDC} {C.DIM}[{direction}]{C.ENDC} {tag}")
+                if exact:
+                    comm = ev.sec.comm.decode('utf-8', 'replace').rstrip('\x00')
+                    echo(f"         {C.DIM}owner: {comm} pid={ev.sec.pid} "
+                          f"cg={ev.sec.cgroup_id} {'passive' if ev.passive else 'active'}{C.ENDC}")
+                if logical_dst:
+                    echo(f"         {C.DIM}logical dst ({l7_kind}):{C.ENDC} {C.BOLD}{logical_dst}{C.ENDC}")
+                elif l7_status == L7_UNRESOLVED:
+                    echo(f"         {C.DIM}logical dst: unresolved ({l7_kind}){C.ENDC}")
+                if ev.protocol == 6:
+                    echo(f"         {C.DIM}Flags: {decode_tcp_flags(ev.tcp_flags)} "
+                          f"segs={ev.seg_count}{C.ENDC}")
+                if l7_info:
+                    for line in str(l7_info).split('\n'):
+                        echo(f"         {C.DIM}|-{C.ENDC} {line}")
 
             rec = {
                 "type": "NETWORK",
@@ -1976,8 +2570,9 @@ def handle_network_event(cpu, data, size):
                 # Which direction the shipped bytes were captured in.  A loopback flow
                 # is seen once per endpoint socket, so without this a request and its
                 # reply are indistinguishable downstream.
-                "l7_payload_dir": ("egress" if ev.l7_dir else "ingress"),
+                "l7_payload_dir": {0: "ingress", 1: "egress"}.get(ev.l7_dir, "unknown"),
                 "truncated": bool(ev.truncated),
+                "ip_fragment": bool(ev.ip_frag),
                 "payload_info": strip_ansi(str(l7_info)) if l7_info else "",
             }
             if exact:
@@ -1998,7 +2593,8 @@ PTRACE_REQ = {
     0: "PTRACE_TRACEME", 1: "PTRACE_PEEKTEXT", 2: "PTRACE_PEEKDATA",
     3: "PTRACE_PEEKUSER", 4: "PTRACE_POKETEXT", 5: "PTRACE_POKEDATA",
     6: "PTRACE_POKEUSER", 8: "PTRACE_KILL", 9: "PTRACE_SINGLESTEP",
-    16: "PTRACE_ATTACH", 17: "PTRACE_DETACH", 12: "PTRACE_GETREGS",
+    16: "PTRACE_ATTACH", 17: "PTRACE_DETACH", 12: "PTRACE_GETREGS", 13: "PTRACE_SETREGS",
+    0x4206: "PTRACE_SEIZE", 0x4207: "PTRACE_INTERRUPT",
 }
 
 
@@ -2015,42 +2611,93 @@ def handle_syscall_event(cpu, data, size):
         ev = ct.cast(data, ct.POINTER(SyscallEvent)).contents
         STATS["syscall_events"] += 1
         sec = ev.sec
-        ts_str = datetime.now().strftime("%H:%M:%S")
-        comm = sec.comm.decode('utf-8', 'replace').rstrip('\x00')
-        base = csec_dict(sec)
         et = ev.event_type
+        if MY_PID and int(sec.ppid) == MY_PID:
+            # The collector's own children are its heartbeat canaries.  Their execve is
+            # the proof that the exec hook is still attached, so it is recorded here,
+            # before the rest is dropped as non-provenance.
+            if et == EV_EXEC:
+                for i in range(1, min(ev.arg_count, MAX_ARGS)):
+                    off = EXEC_PATH_LEN + i * ARG_LEN
+                    a = extract_cstr(ev.data[off:off + ARG_LEN], ARG_LEN)
+                    if a.startswith(HEARTBEAT_MARK):
+                        heartbeat_state["seen"].add(a[len(HEARTBEAT_MARK):])
+            return
+        ts_str = datetime.now().strftime("%H:%M:%S")
+        base = csec_dict(sec)
 
         if et == EV_EXEC:
-            filename = extract_cstr(ev.data, 64)
+            remember_cwd(int(sec.pid), int(sec.ppid))
+            # execve("./x") names the binary relative to the cwd.  The executed key must
+            # be the same absolute path the dropper wrote, or recall cannot join them.
+            raw = extract_cstr(ev.data, EXEC_PATH_LEN)
+            if raw:
+                filename = normalise_path(raw, AT_FDCWD, int(sec.pid))
+            else:
+                # fexecve()/execveat(fd, "", AT_EMPTY_PATH): the image has no path argument;
+                # the record is emitted after the exec, so /proc names it (a memfd shows
+                # as "/memfd:<name> (deleted)")
+                try:
+                    filename = os.readlink("/proc/%d/exe" % int(sec.pid))
+                except OSError:
+                    filename = "unresolved:<fd>"
             args = [filename]
-            for i in range(1, min(ev.arg_count, 6)):
-                off = 64 + (i * 32)
-                a = extract_cstr(ev.data[off:off + 32], 32)
+            for i in range(1, min(ev.arg_count, MAX_ARGS)):
+                off = EXEC_PATH_LEN + i * ARG_LEN
+                a = extract_cstr(ev.data[off:off + ARG_LEN], ARG_LEN)
                 if a:
                     args.append(a)
             cmd, arguments = args[0], " ".join(args[1:])
-            print(f"{hdr(ts_str, 'EXEC', C.C_EXEC, sec)} CMD: {C.BOLD}{cmd} {arguments}{C.ENDC}")
+            if HEARTBEAT_MARK in arguments:
+                # our own canary: proves the exec hook is attached; not provenance
+                heartbeat_state["seen"].add(arguments.split(HEARTBEAT_MARK, 1)[1].split()[0])
+                return
+            arguments = " ".join(redact_argv(cmd, args[1:]))
+            echo(f"{hdr(ts_str, 'EXEC', C.C_EXEC, sec)} CMD: {C.BOLD}{cmd} {arguments}{C.ENDC}")
             log_json_event(dict(base, type="SYSCALL", subtype="EXEC", cmd=cmd, args=arguments))
 
         elif et == EV_FORK:
             life = struct.unpack("QQ", bytes(ev.data[:16]))
             child = life[0]
+            parent_cwd = _cwd_cache.get(int(sec.pid)) or remember_cwd(int(sec.pid))
+            if parent_cwd and child not in _cwd_cache:
+                _cwd_cache[child] = parent_cwd      # inherited at fork
             # Lineage Ledger input: every observed parent-child relation is recorded,
             # so a pruned ancestor can later be recovered by lineage as well as by
             # artifact.
             log_json_event(dict(base, type="SYSCALL", subtype="FORK", child_pid=child))
 
         elif et == EV_EXIT:
+            _cwd_cache.pop(int(sec.pid), None)
             # Closes a Process Tombstone: the orchestrator distils the terminated
             # process and keeps it discoverable after it leaves the active graph.
-            print(f"{hdr(ts_str, 'EXIT', C.C_LIFE, sec)} process exited")
+            echo(f"{hdr(ts_str, 'EXIT', C.C_LIFE, sec)} process exited")
             log_json_event(dict(base, type="SYSCALL", subtype="EXIT"))
 
         elif et == EV_OPEN:
-            fname = extract_cstr(ev.data, 256)
-            if fname and not fname.startswith(('/proc', '/sys', '/dev', '/lib', '/usr')):
-                print(f"{hdr(ts_str, 'OPEN', C.C_OPEN, sec)} {fname}")
-                log_json_event(dict(base, type="SYSCALL", subtype="OPEN", filename=fname))
+            flags, dfd = struct.unpack("Ii", bytes(ev.data[:8]))
+            raw = extract_cstr(ev.data[8:], DATA_LEN - 8)
+            fname = normalise_path(raw, dfd, int(sec.pid))
+            write = bool(flags & WRITE_INTENT_MASK)
+            # System paths are logged too: the orchestrator decides which keys are
+            # "common" (package-owned, read-only, touched by >20 processes a day).
+            if fname:
+                tag = 'WRITE' if write else 'OPEN'
+                echo(f"{hdr(ts_str, tag, C.C_OPEN, sec)} {fname}")
+                log_json_event(dict(base, type="SYSCALL", subtype="OPEN", filename=fname,
+                                    open_flags=flags, write_intent=write))
+
+        elif et in (EV_RENAME, EV_LINK):
+            olddfd, newdfd = struct.unpack("ii", bytes(ev.data[:8]))
+            o1, o2 = 8, 8 + REN_NAME_LEN
+            old = normalise_path(extract_cstr(ev.data[o1:o2], REN_NAME_LEN), olddfd, int(sec.pid))
+            new = normalise_path(extract_cstr(ev.data[o2:o2 + REN_NAME_LEN], REN_NAME_LEN),
+                                 newdfd, int(sec.pid))
+            sub = "RENAME" if et == EV_RENAME else "LINK"
+            echo(f"{hdr(ts_str, sub[:5], C.C_OPEN, sec)} {old} -> {new}")
+            # The artifact is filed under its new path as well as the old one.
+            log_json_event(dict(base, type="SYSCALL", subtype=sub,
+                                filename=old, new_filename=new))
 
         elif et == EV_CONNECT:
             cd = ct.cast(ev.data, ct.POINTER(ConnectData)).contents
@@ -2059,19 +2706,31 @@ def handle_syscall_event(cpu, data, size):
             else:
                 daddr = int_to_ip(cd.daddr)
             if cd.dport:
-                print(f"{hdr(ts_str, 'CONN', C.C_CONN, sec)} -> {daddr}:{cd.dport}")
+                echo(f"{hdr(ts_str, 'CONN', C.C_CONN, sec)} -> {daddr}:{cd.dport}")
                 # This records *intent*, not ownership.  Ownership was already written
                 # into sk_storage in kernel; the orchestrator must not re-derive it here.
                 log_json_event(dict(base, type="SYSCALL", subtype="CONNECT",
                                     dst_ip=daddr, dst_port=cd.dport,
                                     requested_dst=f"{daddr}:{cd.dport}"))
 
+        elif et == EV_ACCEPT:
+            a = ct.cast(ev.data, ct.POINTER(AcceptData)).contents
+            if a.family == socket.AF_INET6:
+                peer, local = ip6_to_str(a.daddr6), ip6_to_str(a.saddr6)
+            else:
+                peer, local = int_to_ip(a.daddr), int_to_ip(a.saddr)
+            echo(f"{hdr(ts_str, 'ACCPT', C.C_CONN, sec)} {peer}:{a.dport} -> :{a.lport}")
+            # Seen from the flow, an incoming connection runs peer -> local.
+            log_json_event(dict(base, type="SYSCALL", subtype="ACCEPT",
+                                src_ip=peer, src_port=a.dport,
+                                dst_ip=local, dst_port=a.lport))
+
         elif et == EV_BIND:
             cd = ct.cast(ev.data, ct.POINTER(ConnectData)).contents
             kappa = "%d:%d" % (sec.netns, cd.cookie)
             remember_kappa(sec.netns, cd.cookie, base)
             daddr = ip6_to_str(cd.daddr6) if cd.family == socket.AF_INET6 else int_to_ip(cd.daddr)
-            print(f"{hdr(ts_str, 'BIND', C.C_BIND, sec)} kappa={kappa} -> {daddr}:{cd.dport}")
+            echo(f"{hdr(ts_str, 'BIND', C.C_BIND, sec)} kappa={kappa} -> {daddr}:{cd.dport}")
             # The binding announcement: <netns, cookie> -> owner.  This is what lets the
             # orchestrator do an O(1) exact join instead of a |t_net - t_host| <= delta
             # window over a five-tuple.
@@ -2080,8 +2739,8 @@ def handle_syscall_event(cpu, data, size):
                                 dst_ip=daddr, dst_port=cd.dport))
 
         elif et == EV_MEMFD:
-            name = extract_cstr(ev.data, 256)
-            print(f"{hdr(ts_str, 'MEMFD', C.C_MEMFD, sec)} fileless storage: {name}")
+            name = extract_cstr(ev.data, DATA_LEN)
+            echo(f"{hdr(ts_str, 'MEMFD', C.C_MEMFD, sec)} fileless storage: {name}")
             log_json_event(dict(base, type="SYSCALL", subtype="MEMFD", name=name))
 
         elif et == EV_INJECT:
@@ -2089,42 +2748,43 @@ def handle_syscall_event(cpu, data, size):
             req_name = PTRACE_REQ.get(req_code, f"PTRACE_CMD_{req_code}")
             if req_code == 0:
                 target_pid = sec.ppid
-            print(f"{hdr(ts_str, 'INJ', C.C_INJECT, sec)} {C.BOLD}{req_name}{C.ENDC} on PID {target_pid}")
+            echo(f"{hdr(ts_str, 'INJ', C.C_INJECT, sec)} {C.BOLD}{req_name}{C.ENDC} on PID {target_pid}")
             log_json_event(dict(base, type="SYSCALL", subtype="INJECT",
                                 request_code=req_code, request_name=req_name,
                                 target_pid=target_pid))
 
         elif et == EV_DELETE:
-            fname = extract_cstr(ev.data, 256)
-            print(f"{hdr(ts_str, 'DEL', C.C_DEL, sec)} DELETED: {fname}")
+            _, dfd = struct.unpack("Ii", bytes(ev.data[:8]))
+            fname = normalise_path(extract_cstr(ev.data[8:], DATA_LEN - 8), dfd, int(sec.pid))
+            echo(f"{hdr(ts_str, 'DEL', C.C_DEL, sec)} DELETED: {fname}")
             log_json_event(dict(base, type="SYSCALL", subtype="DELETE", filename=fname))
 
         elif et == EV_SETUID:
             target_uid = struct.unpack("I", bytes(ev.data[:4]))[0]
-            print(f"{hdr(ts_str, 'PRIV', C.C_PRIV, sec)} setuid -> {target_uid}")
+            echo(f"{hdr(ts_str, 'PRIV', C.C_PRIV, sec)} setuid -> {target_uid}")
             log_json_event(dict(base, type="SYSCALL", subtype="SETUID", target_uid=target_uid))
 
         elif et in (EV_MMAP, EV_MPROTECT):
             m = ct.cast(ev.data, ct.POINTER(MmapData)).contents
             p_str = prot_string(m.prot)
             wx = bool(m.wx_now) or bool(m.wx_promoted)
-            if wx:
-                label = "W+X promoted (mprotect)" if m.wx_promoted else "W+X at map time"
-                color = C.FAIL
-            else:
-                label = "executable mapping"
-                color = C.OKBLUE
-            jit = " [JIT-baselined]" if m.jit_baseline else ""
+            # The probe only ships W+X mappings and W->X promotions.  Each raises the
+            # injection signal unless the binary is on the hash+path allowlist.
+            allowlisted = jit_allowlisted(base.get("binary_hash"), int(sec.pid))
+            signal = wx and not allowlisted
+            label = "W->X promoted (mprotect)" if m.wx_promoted else "W+X at map time"
+            color = C.FAIL if signal else C.OKBLUE
+            jit = " [JIT allowlist: no signal]" if allowlisted else ""
             tag = "MPROT" if et == EV_MPROTECT else "MMAP"
-            print(f"{hdr(ts_str, tag, color, sec)} {hex(m.addr)} len={m.len} "
+            echo(f"{hdr(ts_str, tag, color, sec)} {hex(m.addr)} len={m.len} "
                   f"[{p_str}] {label}{jit}")
             log_json_event(dict(base, type="SYSCALL",
                                 subtype=("MPROTECT" if et == EV_MPROTECT else "MMAP"),
                                 addr=hex(m.addr), len=m.len, prot=p_str,
-                                is_exec=True,
                                 wx=wx,
                                 wx_promoted=bool(m.wx_promoted),
-                                jit_baseline=bool(m.jit_baseline)))
+                                jit_allowlisted=allowlisted,
+                                injection_signal=signal))
     except Exception:
         traceback.print_exc()
 
@@ -2132,25 +2792,18 @@ def handle_syscall_event(cpu, data, size):
 # ============================================================================
 # Loader
 # ============================================================================
+def kernel_at_least(major, minor):
+    try:
+        v = os.uname().release.split('-')[0].split('.')
+        return (int(v[0]), int(v[1])) >= (major, minor)
+    except Exception:
+        return False
+
+
 def build_bpf(pid, coalesce_ns):
     text = bpf_text_template.replace("YOUR_PID_GOES_HERE", str(pid))
     text = text.replace("COALESCE_TTL_GOES_HERE", str(coalesce_ns) + "ULL")
     return text
-
-
-def load_jit_baseline(b):
-    try:
-        tbl = b["jit_baseline"]
-        for name in JIT_BASELINE_COMMS:
-            k = tbl.Key()
-            raw = name.encode()[:TASK_COMM_LEN - 1]
-            if hasattr(k, "comm"):
-                k.comm = raw
-            else:
-                k.value = raw
-            tbl[k] = tbl.Leaf(1)
-    except Exception as e:
-        print(f"{C.WARNING}Could not populate JIT baseline map: {e}{C.ENDC}")
 
 
 def attach_cgroup_programs(b, cgroup_path):
@@ -2183,8 +2836,18 @@ def attach_cgroup_programs(b, cgroup_path):
     return attached
 
 
+def _env_interval():
+    """KEXDR_HEARTBEAT_INTERVAL_S, which the orchestrator and the dashboard also read:
+    all three must agree, or a healthy sensor is reported as detached."""
+    try:
+        v = float(os.environ.get("KEXDR_HEARTBEAT_INTERVAL_S") or 30.0)
+    except ValueError:
+        v = 30.0
+    return v if v > 0 else 30.0
+
+
 def main():
-    global LOG_BASE_DIR
+    global LOG_BASE_DIR, ECHO
 
     parser = argparse.ArgumentParser(description="keXDR kernel-native telemetry engine (K)")
     parser.add_argument("-i", "--iface", default="",
@@ -2194,18 +2857,42 @@ def main():
     parser.add_argument("--cgroup", default="/sys/fs/cgroup",
                         help="cgroup v2 mount point for the exact-attribution path")
     parser.add_argument("--no-kappa", action="store_true",
-                        help="Skip socket-scoped binding; everything degrades to kappa5")
+                        help="Skip socket binding and run syscall-only")
     parser.add_argument("--no-degraded-leg", action="store_true",
                         help="Do not attach the raw-socket fallback collector")
     parser.add_argument("--no-coalesce", action="store_true",
-                        help="Disable per-artifact coalescing (~11.4%% CPU)")
+                        help="Disable per-artifact coalescing of repeated file opens")
     parser.add_argument("--coalesce-ms", type=int, default=5000,
                         help="Per-artifact coalescing window in ms (default 5000)")
     parser.add_argument("--scan-interval", type=float, default=2.0,
                         help="Interface tracker period in seconds (default 2)")
+    parser.add_argument("--echo", dest="echo", action="store_true", default=None,
+                        help="print every event to the console (default: only on a terminal)")
+    parser.add_argument("--no-echo", dest="echo", action="store_false",
+                        help="never print individual events")
     parser.add_argument("--stats-interval", type=float, default=60.0,
                         help="Seconds between attribution statistics lines")
+    parser.add_argument("--heartbeat-interval", type=float, default=_env_interval(),
+                        help="Seconds between heartbeat canaries (0 disables)")
+    parser.add_argument("--jit-allowlist", default="",
+                        help='JIT allowlist file: "sha256:<hex> /path" per line')
     args = parser.parse_args()
+    if args.echo is not None:
+        ECHO = args.echo
+
+    # Started in the background by a script, a process inherits SIGINT as ignored.  Both
+    # signals must reach the loop below: its `finally` detaches the cgroup programs, which
+    # otherwise stay attached after the process exits.
+    # The handler only sets a flag.  Raising from it is not enough: a signal that lands
+    # while a perf-buffer callback runs raises inside a ctypes callback, where Python
+    # prints the exception and drops it, and the probe never stops.
+    import signal
+    stop = threading.Event()
+
+    def _stop(signum, frame):
+        stop.set()
+    signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGTERM, _stop)
 
     print(f"{C.HEADER}{'=' * 80}{C.ENDC}")
     print(f"{C.HEADER}keXDR — Kernel-Native Telemetry (K){C.ENDC}")
@@ -2224,48 +2911,59 @@ def main():
     except Exception:
         pass
 
+    global JIT_ALLOWLIST
+    JIT_ALLOWLIST = load_jit_allowlist(args.jit_allowlist)
+    print(f"{C.OKCYAN}JIT allowlist: {len(JIT_ALLOWLIST)} binaries (hash + path){C.ENDC}")
+
     my_pid = os.getpid()
+    global MY_PID
+    MY_PID = my_pid
     coalesce_ns = 0 if args.no_coalesce else args.coalesce_ms * 1000000
     text = build_bpf(my_pid, coalesce_ns)
 
-    # Compile with the exact-attribution path first; fall back only if the kernel
-    # cannot support it, and say which mode we ended up in.
+    # Socket binding needs the fentry/fexit programs, and those need BTF.  If they do
+    # not load, keXDR runs syscall-only (Section 4.3): it cannot bind sockets, so it
+    # attaches no network program at all rather than report unbound flows.
     b = None
     kappa_mode = False
-    tracing_legs = False
     if not args.no_kappa:
-        # Stage 1: everything, including the fexit/fentry legs.  Those depend on the
-        # kernel's prototypes for inet_csk_accept and udp_sendmsg, which do change
-        # across releases, so they get their own attempt.
         try:
-            b = BPF(text=text, cflags=["-DKEXDR_KAPPA", "-DKEXDR_KAPPA_TRACING"])
+            cflags = ["-DKEXDR_KAPPA", "-DKEXDR_KAPPA_TRACING"]
+            if kernel_at_least(6, 10):
+                cflags.append("-DKEXDR_ACCEPT_ARG")
+            b = BPF(text=text, cflags=cflags)
             kappa_mode = True
-            tracing_legs = True
         except Exception as e:
-            print(f"{C.WARNING}fexit/fentry legs unavailable: "
-                  f"{str(e).strip().splitlines()[-1] if str(e).strip() else e}{C.ENDC}")
-            print(f"{C.WARNING}  (needs BTF and matching prototypes for inet_csk_accept "
-                  f"/ udp_sendmsg){C.ENDC}")
-        # Fallback: keep whatever binds without the fentry/fexit legs.  Passive opens and
-        # connected UDP lose their owner and fall to kappa5 -- partial, not fake.
-        if b is None:
-            try:
-                b = BPF(text=text, cflags=["-DKEXDR_KAPPA"])
-                kappa_mode = True
-                print(f"{C.WARNING}Continuing with active-open binding only.{C.ENDC}")
-            except Exception as e:
-                print(f"{C.WARNING}Socket-scoped binding did not compile: {e}{C.ENDC}")
-                print(f"{C.WARNING}Falling back to kappa5 only. Requires kernel >= 5.8 "
-                      f"with BTF and bpf_sk_storage support.{C.ENDC}")
+            msg = str(e).strip().splitlines()[-1] if str(e).strip() else e
+            print(f"{C.WARNING}fentry/fexit programs unavailable: {msg}{C.ENDC}")
+            print(f"{C.WARNING}  (needs BTF and matching prototypes for tcp_v4/v6_connect, "
+                  f"inet_csk_accept, udp_sendmsg and udpv6_sendmsg){C.ENDC}")
+            print(f"{C.WARNING}Running syscall-only: sockets cannot be bound, no network "
+                  f"records are produced.{C.ENDC}")
     if b is None:
-        b = BPF(text=text)
+        try:
+            b = BPF(text=text)
+        except Exception as e:
+            msg = str(e).strip().splitlines()[-1] if str(e).strip() else repr(e)
+            print(f"{C.FAIL}Cannot load the eBPF programs: {msg}{C.ENDC}")
+            print(f"{C.FAIL}  Needs root (CAP_BPF, CAP_PERFMON, CAP_SYS_ADMIN), tracefs, and the "
+                  f"headers of the running kernel (/lib/modules/$(uname -r)/build).  In a "
+                  f"container: privileged, with the host's /lib/modules and /usr/src mounted."
+                  f"{C.ENDC}")
+            sys.exit(1)
 
     attached_cgroup = []
     try:
         # --- execution, memory, filesystem, lifecycle ---
         tps = [
             ("syscalls:sys_enter_execve", "trace_exec_syscall"),
+            ("syscalls:sys_exit_execve", "trace_exec_exit"),
+            ("syscalls:sys_enter_execveat", "trace_execveat_syscall"),
+            ("syscalls:sys_exit_execveat", "trace_execveat_exit"),
             ("syscalls:sys_enter_openat", "trace_openat_syscall"),
+            ("syscalls:sys_enter_openat2", "trace_openat2_syscall"),
+            ("syscalls:sys_enter_renameat2", "trace_renameat2_syscall"),
+            ("syscalls:sys_enter_linkat", "trace_linkat_syscall"),
             ("syscalls:sys_enter_connect", "trace_connect_syscall"),
             ("syscalls:sys_enter_memfd_create", "trace_memfd_create_syscall"),
             ("syscalls:sys_enter_ptrace", "trace_ptrace_syscall"),
@@ -2292,23 +2990,19 @@ def main():
         if kappa_mode:
             # KFUNC_PROBE / KRETFUNC_PROBE are attached by BCC when the module loads,
             # so reaching here at all means they took.
-            if tracing_legs:
-                print(f"{C.OKGREEN}  fentry(tcp_v4_connect/tcp_v6_connect) attached "
-                      f"(active opens){C.ENDC}")
-                print(f"{C.OKGREEN}  fexit(inet_csk_accept) attached (passive opens){C.ENDC}")
-                print(f"{C.OKGREEN}  fentry(udp_sendmsg) attached (connected UDP / DNS){C.ENDC}")
-            else:
-                print(f"{C.WARNING}  passive opens and connected UDP will report "
-                      f"degraded attribution{C.ENDC}")
+            print(f"{C.OKGREEN}  fentry(tcp_v4_connect/tcp_v6_connect) attached "
+                  f"(owner written at connect()){C.ENDC}")
+            print(f"{C.OKGREEN}  fexit(inet_csk_accept) attached "
+                  f"(owner written at accept()){C.ENDC}")
+            print(f"{C.OKGREEN}  fentry(udp_sendmsg/udpv6_sendmsg) attached "
+                  f"(connected UDP / DNS){C.ENDC}")
             try:
                 attached_cgroup = attach_cgroup_programs(b, args.cgroup)
             except Exception as e:
                 kappa_mode = False
                 print(f"{C.FAIL}cgroup attach failed: {e}{C.ENDC}")
-                print(f"{C.WARNING}Running with kappa5 only: every network record will be "
-                      f"tagged '{ATTR_DEGRADED}'.{C.ENDC}")
+                print(f"{C.WARNING}Running syscall-only: sockets cannot be bound.{C.ENDC}")
 
-        load_jit_baseline(b)
 
         # Latch our own <TGID, start_boottime> in kernel.
         try:
@@ -2320,16 +3014,15 @@ def main():
 
         # --- degraded leg: off-socket collector for traffic with no owning socket ---
         sock_fn = None
-        if not args.no_degraded_leg:
+        # The raw-socket leg reports packets with no owning socket (forwarded traffic).
+        # It only runs next to the exact path: in syscall-only mode there is no network
+        # stream to complement.
+        if kappa_mode and not args.no_degraded_leg:
             sock_fn = b.load_func("socket_filter", BPF.SOCKET_FILTER)
             ifaces = [args.iface] if args.iface else \
                      [n for _, n in socket.if_nameindex()]
             for iface in ifaces:
-                try:
-                    BPF.attach_raw_socket(sock_fn, iface)
-                    attached_interfaces.add(iface)
-                except Exception:
-                    pass
+                attach_iface(sock_fn, iface)
             print(f"{C.OKCYAN}  degraded leg on {len(attached_interfaces)} interface(s){C.ENDC}")
 
         def lost_bulk(count):
@@ -2344,13 +3037,10 @@ def main():
         b["syscall_events"].open_perf_buffer(handle_syscall_event, page_cnt=128, lost_cb=lost_bulk)
         b["network_events"].open_perf_buffer(handle_network_event, page_cnt=256, lost_cb=lost_bulk)
 
-        if kappa_mode and tracing_legs:
-            mode = f"{C.OKGREEN}EXACT (kappa){C.ENDC}"
-        elif kappa_mode:
-            mode = (f"{C.WARNING}PARTIAL (kappa on active opens; passive TCP and "
-                    f"connected UDP degraded){C.ENDC}")
+        if kappa_mode:
+            mode = f"{C.OKGREEN}EXACT (kappa on every socket){C.ENDC}"
         else:
-            mode = f"{C.WARNING}DEGRADED (kappa5 only){C.ENDC}"
+            mode = f"{C.WARNING}SYSCALL-ONLY (no socket binding){C.ENDC}"
         print(f"\n{C.OKGREEN}Monitoring active. Attribution mode: {mode}\n{C.ENDC}")
 
         # Interface tracker: 2 s enumerate-and-diff, no orchestrator API.
@@ -2359,30 +3049,48 @@ def main():
         def auto_discover():
             while True:
                 time.sleep(args.scan_interval)
-                if sock_fn is None:
+                if sock_fn is None or args.iface:     # --iface: that interface only
                     continue
                 try:
                     current = {n for _, n in socket.if_nameindex()}
+                    detach_gone(current)
                     for iface in current - attached_interfaces:
-                        if iface == "lo":
-                            continue
                         t0 = time.time()
-                        try:
-                            BPF.attach_raw_socket(sock_fn, iface)
-                            attached_interfaces.add(iface)
-                            attach_latencies.append(time.time() - t0)
+                        if attach_iface(sock_fn, iface):
+                            attach_latencies[0] += time.time() - t0
+                            attach_latencies[1] += 1
                             print(f"{C.OKGREEN}[auto-discovery] attached {iface}{C.ENDC}")
-                        except Exception:
-                            pass
                 except Exception:
                     pass
 
         threading.Thread(target=auto_discover, daemon=True).start()
 
         last_stats = time.time()
-        while True:
+        last_hb = 0.0
+        while not stop.is_set():
             try:
                 b.perf_buffer_poll(timeout=50)
+                if args.heartbeat_interval and (time.time() - last_hb) > args.heartbeat_interval:
+                    last_hb = time.time()
+                    hs = heartbeat_state
+                    alive = None
+                    if hs["pending"] is not None:
+                        alive = hs["pending"] in hs["seen"]
+                        hs["seen"].discard(hs["pending"])
+                    log_json_event({"type": "HEARTBEAT", "seq": hs["seq"],
+                                    "exec_hook_alive": alive,
+                                    "network_bound": bool(kappa_mode)})
+                    if alive is False:
+                        print(f"{C.FAIL}[!] heartbeat canary {hs['pending']} never reached "
+                              f"the exec hook: programs may have been detached{C.ENDC}")
+                    hs["seq"] += 1
+                    hs["pending"] = str(hs["seq"])
+                    try:
+                        import subprocess
+                        subprocess.run(["/bin/true", HEARTBEAT_MARK + hs["pending"]],
+                                       timeout=5, check=False)
+                    except Exception:
+                        pass
                 if args.stats_interval and (time.time() - last_stats) > args.stats_interval:
                     last_stats = time.time()
                     # degraded_dup is excluded by construction: those packets were
@@ -2408,9 +3116,9 @@ def main():
                 b.detach_func(fn, fd, atype)
             except Exception:
                 pass
-        if attach_latencies:
+        if attach_latencies[1]:
             print(f"{C.DIM}mean interface attach latency: "
-                  f"{sum(attach_latencies) / len(attach_latencies):.2f}s{C.ENDC}")
+                  f"{attach_latencies[0] / attach_latencies[1]:.2f}s{C.ENDC}")
         if CURRENT_LOG_HANDLE:
             try:
                 CURRENT_LOG_HANDLE.close()

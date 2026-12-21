@@ -1,0 +1,109 @@
+# keXDR on one host.   ./kexdr-up.sh starts it;  ./kexdr-down.sh stops it.
+#
+#   probe         eBPF collector (privileged, host PID/network/cgroup namespaces)
+#   orchestrator  graph, Hippocampus, communities; files closed communities and alerts
+#   triage        real-time LLM triage of every closed community; prints and forwards alerts
+#   dashboard     read-only live view on http://127.0.0.1:8080/
+#   ollama | vllm optional local model server (profiles), or any OpenAI-compatible URL
+name: kexdr
+
+# Docker keeps a container's output without limit unless told otherwise; a long-running
+# monitor must not fill /var/lib/docker.  The alert stream also goes to the webhook and
+# the store, so the console log only needs its recent part.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-kexdr: &kexdr
+  image: kexdr:latest
+  logging: *logging
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  restart: unless-stopped
+  env_file: .env
+  volumes:
+    - ${KEXDR_DATA_DIR:-./data}:/data
+    - ./config:/opt/kexdr/config:ro
+
+services:
+  probe:
+    <<: *kexdr
+    command: ["probe"]
+    privileged: true          # load eBPF programs, attach to cgroups and raw sockets
+    pid: host                 # host PIDs: /proc/<pid>/exe and /cwd resolve to the host's processes
+    network_mode: host        # the degraded leg attaches to the host's interfaces
+    cgroup: host              # the cgroup v2 root, where the socket-binding programs attach
+    stop_grace_period: 30s    # on SIGTERM the probe detaches its cgroup programs
+    volumes:
+      - ${KEXDR_DATA_DIR:-./data}:/data
+      - ./config:/opt/kexdr/config:ro
+      - /lib/modules:/lib/modules:ro   # kernel headers for BCC (host package linux-headers-$(uname -r))
+      - /usr/src:/usr/src:ro
+      - /sys/kernel/debug:/sys/kernel/debug:rw
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+
+  orchestrator:
+    <<: *kexdr
+    command: ["orchestrator"]
+    network_mode: host        # its address is the host's (inbound vs outbound flows)
+    depends_on: [probe]
+    stop_grace_period: 60s    # files live processes into Hippocampus before exiting
+
+  triage:
+    <<: *kexdr
+    command: ["triage"]
+    network_mode: host        # reaches a model server on the host (127.0.0.1)
+    depends_on: [orchestrator]
+
+  dashboard:
+    <<: *kexdr
+    command: ["dashboard"]
+    network_mode: host        # listens on ${KEXDR_DASHBOARD_BIND}:${KEXDR_DASHBOARD_PORT}
+    depends_on: [orchestrator]
+
+  # ---- optional local model servers -----------------------------------------------
+  ollama:                     # CPU or GPU; KEXDR_LLM_ENDPOINT=http://127.0.0.1:11434/v1
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    logging: *logging
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - OLLAMA_HOST=127.0.0.1:11434
+      # ollama's default context (2-4k tokens) would truncate the excerpt silently
+      - OLLAMA_CONTEXT_LENGTH=${KEXDR_LLM_CONTEXT_TOKENS:-32768}
+      - KEXDR_LLM_MODEL=${KEXDR_LLM_MODEL:-qwen2.5:7b-instruct}
+    volumes:
+      - ollama-models:/root/.ollama
+    entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 3; ollama pull \"$$KEXDR_LLM_MODEL\"; wait"]
+
+  vllm:                       # NVIDIA GPU; KEXDR_LLM_ENDPOINT=http://127.0.0.1:8000/v1
+    profiles: ["vllm"]
+    image: vllm/vllm-openai:latest
+    logging: *logging
+    restart: unless-stopped
+    network_mode: host
+    ipc: host
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    command: ["--model", "${VLLM_MODEL:-Qwen/Qwen2.5-32B-Instruct}",
+              "--served-model-name", "${KEXDR_LLM_MODEL:-qwen2.5-32b}",
+              "--host", "127.0.0.1", "--port", "8000",
+              "--enable-auto-tool-choice", "--tool-call-parser", "${VLLM_TOOL_PARSER:-hermes}",
+              "--max-model-len", "${KEXDR_LLM_CONTEXT_TOKENS:-32768}"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  ollama-models:
+  hf-cache:

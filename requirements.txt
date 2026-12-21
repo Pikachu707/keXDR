@@ -1,0 +1,6 @@
+# Python packages (installed into a venv by ./run_kexdr.sh install)
+igraph
+leidenalg
+mcp
+# The collector also needs BCC's Python bindings and kernel headers from the
+# distribution (Ubuntu: bpfcc-tools python3-bpfcc linux-headers-$(uname -r)).

@@ -1,0 +1,7 @@
+data/
+kexdr_run/
+**/__pycache__/
+*.db
+*.db-*
+verdicts*.jsonl*
+deploy/

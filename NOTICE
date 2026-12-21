@@ -1,0 +1,12 @@
+keXDR
+Copyright 2026 The keXDR authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party software in assets/:
+
+- vis-network 9.1.2 (vis-network.min.js), Copyright (c) 2014-2017 Almende B.V. and
+  visjs contributors, dual-licensed under Apache-2.0 or MIT and used here under the
+  MIT license (assets/LICENSE-vis-network).
+- marked 4.3.0 (marked.min.js), Copyright (c) 2018+ MarkedJS and Copyright (c)
+  2011-2018 Christopher Jeffrey, MIT license (assets/LICENSE-marked).

@@ -1,0 +1,21 @@
+# keXDR two-machine deployment.  Copy this file to deploy.conf, fill in the two hosts,
+# then run ./deploy_all.sh on your laptop.  deploy.conf is not committed (.gitignore).
+
+# GPU machine (e.g. a RunPod pod with an A100 80 GB): runs the model with vLLM
+GPU_HOST=
+GPU_PORT=22
+GPU_USER=root
+GPU_KEY=~/.ssh/id_ed25519
+
+# Linux server (VM or bare metal): runs the eBPF collector, orchestrator, triage and dashboard
+SRV_HOST=
+SRV_PORT=22
+SRV_USER=root
+SRV_KEY=~/.ssh/id_ed25519
+
+# Model.  "auto": Qwen2.5-32B-Instruct if the pod has >= 80 GB free disk,
+# otherwise its AWQ version (about 20 GB).  Or name any Hugging Face model.
+MODEL=auto
+CONTEXT_TOKENS=32768
+# Port of vLLM on the pod and of the tunnel end on the server
+LLM_PORT=8000

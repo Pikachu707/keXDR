@@ -1,0 +1,6 @@
+[
+  {"id": "T1053.003", "bins": ["crontab"], "args": "(^|\\s)-(e|l|r)?\\s*\\S*|/tmp/|/dev/shm/",
+   "desc": "FORMAT EXAMPLE - Scheduled Task/Job: Cron, crontab edited or loaded"},
+  {"id": "T1105", "bins": ["curl", "wget"], "args": "https?://\\S+.*(-o|-O|--output)\\s*/(tmp|dev/shm|var/tmp)/",
+   "desc": "FORMAT EXAMPLE - Ingress Tool Transfer into a world-writable directory"}
+]
