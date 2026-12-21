@@ -293,6 +293,20 @@ the keXDR collector, in the same hourly JSON format that `data/logs/` holds. It 
 campaigns, the replay environment, the record format, and 304 ground-truth labels.
 Attacker addresses and domains are defanged in the document (`1.2.3[.]4`).
 
+To replay recorded logs such as TETHER-15 through the same pipeline (after
+`./run_kexdr.sh install`, or `pip install -r requirements.txt`; no root or eBPF needed),
+then triage the result and open it in the dashboard:
+
+```bash
+python3 kexdr_mcp.py --ingest 'TETHER-15/*/*.json' --db replay.db --final --report replay.html --no-serve
+python3 kexdr_triage.py --db replay.db --in-place --endpoint http://127.0.0.1:8000/v1 --model Qwen/Qwen2.5-32B-Instruct
+python3 kexdr_dashboard.py --db replay.db --report replay.html --logs TETHER-15
+```
+
+`--final` closes every community at the end of the input. Add `--host-ip` with the
+address of the host that recorded the logs, so that its inbound and outbound flows are
+told apart.
+
 ## Self-test
 
 ```bash
