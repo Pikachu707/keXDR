@@ -419,10 +419,10 @@ The worm, drawn as **Links**. Red rings are rule marks, dotted amber rings are h
 
 ![The Docker API worm, drawn as Links](docs/images/case_worm.png)
 
-A case with no process at all, in the dark theme and drawn as a **Timeline**; the
-selected flow shows its captured traffic:
+A case with no process at all, drawn as a **Timeline**; the selected flow shows its
+captured traffic:
 
-![Docker API use from outside, drawn as a Timeline in the dark theme](docs/images/case_dockerapi_dark.png)
+![Docker API use from outside, drawn as a Timeline](docs/images/case_dockerapi.png)
 
 The **Whole graph** view lists every community, flagged or not:
 
