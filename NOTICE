@@ -1,9 +1,13 @@
 keXDR
-Copyright 2026 The keXDR authors
+Required Notice: Copyright 2026 The keXDR authors
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+keXDR is licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE).
+Commercial use is not permitted.
 
-This product includes third-party software in assets/:
+The third-party components below keep their own licenses. The PolyForm terms do not
+apply to them.
+
+Third-party software in assets/:
 
 - vis-network 9.1.2 (vis-network.min.js), Copyright (c) 2014-2017 Almende B.V. and
   visjs contributors, dual-licensed under Apache-2.0 or MIT and used here under the

@@ -442,5 +442,11 @@ through the kernel verifier.
 
 ## License
 
-Apache License 2.0. See `LICENSE`, and `assets/` for the licenses of the two bundled
-JavaScript libraries.
+keXDR is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+**Commercial use is not permitted.** You may use, change and share it for noncommercial
+purposes, such as research, teaching and personal study. If you share it, pass on the
+license and the `Required Notice` line in `NOTICE`.
+
+Third-party components keep their own licenses: the two JavaScript libraries in `assets/`
+and the Atomic Red Team material behind `config/rules.json` are under the MIT License.
+See `NOTICE`.
